@@ -1,0 +1,351 @@
+# SciShelf
+
+**Repositório e Gerenciador Científico** — projeto acadêmico de Sistemas de Banco de Dados II da UFAM/ICET.
+
+O repositório contém uma SPA React + Vite, uma API NestJS e um MongoDB local integrados em monorepo. O banco é executado como replica set de um membro para permitir o desenvolvimento das operações transacionais previstas na AV2.
+
+## Estrutura
+
+```text
+scishelf/
+├── apps/
+│   ├── frontend/       # React, TypeScript e Vite
+│   └── backend/        # NestJS e TypeScript
+├── docs/               # documentação local, não versionada
+├── .agents/skills/     # skills locais do projeto
+├── .github/workflows/  # verificação contínua
+├── .env.example
+├── compose.yaml        # MongoDB local e bootstrap do replica set
+├── package.json
+└── package-lock.json
+```
+
+`scripts/` contém a criação idempotente dos índices implementados. `packages/shared/` e `infra/` serão criados somente quando houver conteúdo real para esses diretórios. Os módulos ainda planejados estão registrados em [docs/planned-modules.md](docs/planned-modules.md), e as funcionalidades futuras, com dependências e requisitos vinculados, estão em [docs/backlog.md](docs/backlog.md).
+
+A pasta `docs/` e o PDF `AV2_BDII_Overleaf_ABNT__4_.pdf` são locais e estão no `.gitignore`, por solicitação do responsável pelo projeto. Eles não acompanham clones do GitHub; as referências a esses documentos neste README só funcionam quando estão disponíveis na máquina. Solicite os registros ao responsável quando necessário. As instruções de instalação e as origens das skills estão descritas neste README.
+
+## Pré-requisitos
+
+- Linux ou ambiente compatível.
+- Node.js 22.23.2, registrado em `.nvmrc`; a faixa suportada é Node 22 a partir de 22.12.
+- npm 12.2.2. O projeto usa essa versão por `npx`, sem exigir instalação global.
+- Docker 29 ou compatível, com Docker Compose e o daemon em execução.
+
+Versões principais efetivamente resolvidas: React 19.3.1, Vite 8.3.7, NestJS 12.4.2, MongoDB Server 8.0.34, driver MongoDB 7.8.0, TypeScript 6.0.3, ESLint 10.14.0, Prettier 3.9.10 e Vitest 4.1.12. O `package-lock.json` é a fonte completa e reproduzível das dependências JavaScript.
+
+## Instalação
+
+Na raiz do repositório:
+
+```bash
+npx --yes npm@12.2.2 ci
+```
+
+Para uma atualização deliberada das dependências declaradas, use `npx --yes npm@12.2.2 install` e revise o lockfile resultante.
+
+## Configuração local
+
+Crie a configuração local a partir do modelo, caso ainda não exista (não sobrescreva um `.env` já configurado):
+
+```bash
+test -f .env || cp .env.example .env
+```
+
+Troque `MONGODB_ROOT_PASSWORD` e repita o mesmo valor, codificado para URL se necessário, na senha de `MONGODB_URI`. O arquivo `.env` é ignorado pelo Git. Não grave credenciais reais em `.env.example`.
+
+Para gerar uma senha local sem caracteres que exijam codificação na URI, use `openssl rand -hex 24` e copie o resultado para os dois campos. Não use a senha de exemplo como credencial definitiva. Mantenha também usuário, nome do banco e porta coerentes entre as variáveis e a URI. Se alterar `MONGODB_PORT`, atualize a porta em `MONGODB_URI`.
+
+Valide e inicie o banco:
+
+```bash
+docker compose config --quiet
+docker compose up -d --wait
+npm run db:indexes
+```
+
+O Compose gera uma chave interna em volume próprio, cria o usuário local e configura o replica set `rs0` de forma idempotente. Os dados, a configuração e a chave ficam em volumes persistentes. A porta do banco é publicada somente em `127.0.0.1`.
+
+O replica set possui um único membro. Ele permite testar transações multidocumento, mas não fornece alta disponibilidade.
+
+O comando `npm run db:indexes` pode ser repetido com segurança. Nesta etapa ele mantém I04, I06, I07, I08 e I13: autoria, DOI único global, catálogo, texto bibliográfico e nome canônico de autor.
+
+## Desenvolvimento por outros integrantes
+
+Cada integrante executa sua própria SPA, API e instância MongoDB local. O GitHub distribui o código e o lockfile; não distribui o `.env`, documentos enviados, dados do banco nem volumes Docker. Um clone novo começa com o banco vazio. A senha de outra máquina não é necessária para esse fluxo.
+
+### Primeiro acesso após clonar
+
+Substitua `URL_DO_REPOSITORIO` pela URL real do projeto no GitHub:
+
+```bash
+git clone URL_DO_REPOSITORIO scishelf
+cd scishelf
+
+# Se utilizar nvm, instalar e selecionar a versão de .nvmrc
+nvm install
+nvm use
+
+# Executar a instalação na raiz, para os dois workspaces
+npx --yes npm@12.2.2 ci
+
+# Criar somente se ainda não existir
+test -f .env || cp .env.example .env
+```
+
+Antes de continuar, edite o `.env` conforme a seção **Configuração local** e defina sua própria senha nos dois campos indicados. Depois:
+
+```bash
+docker compose config --quiet
+docker compose up -d --wait
+npm run db:indexes
+npm run dev
+```
+
+Abra `http://localhost:5173` e confirme o estado dos serviços em `http://localhost:3000/api/v1/health`. Os comandos pressupõem Linux; no Windows, utilize uma distribuição Linux no WSL2 com a integração do Docker Desktop habilitada. O VS Code e as skills do Codex são opcionais para executar e desenvolver a aplicação.
+
+### Acesso ao MongoDB local
+
+| Configuração          | Valor                                                   |
+| --------------------- | ------------------------------------------------------- |
+| Endereço              | `127.0.0.1`                                             |
+| Porta                 | `MONGODB_PORT`, padrão `27017`                          |
+| Banco                 | `MONGODB_DATABASE`, padrão `scishelf_dev`               |
+| Usuário               | `MONGODB_ROOT_USERNAME`, padrão `scishelf_root`         |
+| Senha                 | Valor local de `MONGODB_ROOT_PASSWORD`, repetido na URI |
+| Banco de autenticação | `admin`                                                 |
+| Replica set           | `rs0`                                                   |
+| Conexão direta        | `directConnection=true`                                 |
+
+Use a `MONGODB_URI` do seu `.env` no cliente MongoDB de sua preferência. Essas são credenciais administrativas do ambiente de desenvolvimento. A chave interna do replica set é gerada automaticamente no volume `mongo_keyfile`; ela não é a senha do usuário e não precisa ser copiada para outro integrante.
+
+O endereço `localhost` aponta sempre para a própria máquina. Compartilhar a senha atual não dá acesso remoto a este banco, cuja porta está limitada a `127.0.0.1`. Um banco compartilhado exigiria configuração própria de rede e acesso; isso não está configurado nesta base.
+
+### Rotina de colaboração
+
+- Desenvolva cada tarefa em uma branch e use pull requests para revisão.
+- Após atualizar a branch, execute novamente `npx --yes npm@12.2.2 ci` quando o lockfile mudar e `npm run db:indexes` quando houver alterações nos índices.
+- Execute os comandos da seção **Verificação** antes de abrir o pull request. O CI usa valores de teste e substituições de banco; não exige a senha de desenvolvimento nem comprova integração com MongoDB real.
+- Versione o código, `package-lock.json`, `.env.example`, Compose, testes, README e skills do projeto. A pasta `docs/` permanece local. Mantenha os valores de exemplo sem segredos reais. Variáveis `VITE_*` são expostas ao navegador; não as utilize para senhas ou tokens privados.
+- Acompanhe as funcionalidades ainda pendentes em [docs/backlog.md](docs/backlog.md) e os ajustes técnicos registrados em [docs/revisao-conformidade-2026-11-16.md](docs/revisao-conformidade-2026-11-16.md). A base executável ainda requer essas correções de conformidade.
+- `docker compose down` preserva os dados. O parâmetro `--volumes` remove o banco e a chave local; use-o somente quando a intenção for apagar esses dados.
+
+### Conferência antes de enviar ao GitHub
+
+O `.gitignore` cobre ambientes locais, credenciais, chaves, dependências, builds, caches, logs, dumps, backups, a pasta `docs/`, o PDF da AV2 e diretórios locais de dados. Coloque futuros PDFs de teste ou upload em `uploads/` ou `data/`, não junto aos fontes.
+
+```bash
+# Conferir arquivos que seriam enviados; estes comandos não criam commits
+git status --short
+git ls-files --cached --ignored --exclude-standard
+git check-ignore -v .env apps/frontend/dist/index.html apps/backend/dist/main.js
+```
+
+O segundo comando deve ficar sem saída: regras de ignore não removem arquivos que já tenham sido adicionados ao índice. Caso apareça um arquivo sensível, retire-o do índice antes de publicar. O `.gitignore` também não detecta senhas coladas dentro de fontes ou do README; revise o conteúdo antes do envio. Esta configuração prepara o desenvolvimento local, sem realizar commit, push ou publicação.
+
+## Execução da aplicação
+
+```bash
+# frontend e backend juntos
+npm run dev
+
+# somente o frontend, em http://localhost:5173
+npm run dev:frontend
+
+# somente o backend, em http://localhost:3000
+npm run dev:backend
+```
+
+Recursos locais:
+
+- Frontend: `http://localhost:5173`
+- Health check: `http://localhost:3000/api/v1/health`
+- Swagger: `http://localhost:3000/api/docs`
+
+O frontend consulta o health check real e apresenta carregamento, sucesso ou erro. A API falha durante a inicialização se não puder estabelecer a conexão inicial com o banco.
+
+A navegação da SPA usa fragmentos de URL:
+
+- `#catalog`: mostra repositórios (pastas) no quadro central, com criação por nome e descrição;
+- `#new`: cadastro manual com campos comuns e específicos por tipo;
+- `#documents/:id`: detalhes e pendências calculadas pela API.
+
+O seletor **Filtro de busca** alterna entre repositórios, documentos aprovados e quarentena. A opção de quarentena está disponível nesse filtro, sem item próprio no menu. A busca de repositórios consulta nome e descrição; a de documentos usa título e palavras-chave pelo índice textual I08. As listagens possuem paginação de 20 itens. O filtro de aprovados continua excluindo registros restritos e removidos no backend.
+
+O botão **Criar repositório**, no quadro central do catálogo, salva a pasta na coleção `folders`. A criação e a listagem estão implementadas; vincular documentos às pastas, consultar seu conteúdo e gerenciar associações N:N continuam no backlog.
+
+O formulário faz verificações imediatas para orientar o preenchimento, mas a API permanece como autoridade de validação. O resultado do cadastro mostra o identificador, o estado e todas as pendências devolvidas pelo backend. Falhas HTTP e de rede são apresentadas na própria tela com opção de tentar novamente nas consultas.
+
+### Interface com daisyUI
+
+O frontend usa daisyUI 5.8.2 e Tailwind CSS 4.3.5, integrados ao Vite pelo plugin `@tailwindcss/vite`. As dependências ficam no workspace do frontend e são instaladas pelo `npm ci` da raiz; não há configuração manual adicional nem dependência de CDN. A interface usa o tema claro padrão (`light`), configurado em `apps/frontend/src/index.css`, com superfícies claras e botões neutros. A busca de classes fica limitada a `src/` para não incorporar exemplos das skills ao CSS da aplicação.
+
+Navegação, cartões de repositório/documento, campos, botões, avisos e indicadores de carregamento usam componentes daisyUI. O layout adapta os filtros e formulários para telas pequenas, mantém rótulos e foco visível e respeita preferência por movimento reduzido. As decisões e a releitura dos requisitos estão em [docs/implementation-decisions.md](docs/implementation-decisions.md).
+
+## API de documentos
+
+O cadastro manual inicial é uma etapa técnica intermediária. Ele não representa upload, extração de PDF nem conclusão de RF04/RF05.
+
+| Método  | Rota                             | Comportamento                                                               |
+| ------- | -------------------------------- | --------------------------------------------------------------------------- |
+| `POST`  | `/api/v1/documents`              | Cadastra metadados em `quarantine/restricted` e devolve pendências.         |
+| `GET`   | `/api/v1/documents`              | Catálogo paginado; exige `approved/public/deletedAt=null` no backend.       |
+| `GET`   | `/api/v1/documents/quarantine`   | Fila paginada e separada para revisão do Pesquisador.                       |
+| `GET`   | `/api/v1/documents/:id`          | Recupera registro ativo no contexto de revisão.                             |
+| `PATCH` | `/api/v1/documents/:id/metadata` | Corrige título, autores, ano ou metadata e retorna à quarentena revalidada. |
+
+Os parâmetros `page` e `limit` usam padrões `1` e `20`; o limite máximo é `100`. `documentType` é um filtro opcional.
+
+O parâmetro opcional `q` pesquisa título e palavras-chave nas duas rotas de listagem de documentos, mantendo os respectivos filtros de visibilidade. Essa busca inicial não representa a implementação completa de Q05.
+
+### API de repositórios
+
+- `POST /api/v1/folders`: cria uma pasta com `title` obrigatório e `description` opcional; devolve ID e datas.
+- `GET /api/v1/folders?page=1&limit=20&q=termo`: lista pastas e pesquisa trechos do nome ou da descrição.
+
+Os nomes não são únicos: pastas com o mesmo nome continuam tendo identidades distintas, conforme a AV2. Nenhum PDF ou documento é duplicado ao criar uma pasta.
+
+Não existe endpoint de aprovação nesta etapa. Mesmo registros bibliograficamente completos recebem `RESEARCHER_REVIEW_REQUIRED`. Artigos também exigem confirmação do DOI e evidência bibliográfica antes de uma futura aprovação.
+
+Ao terminar:
+
+```bash
+docker compose down
+```
+
+Esse comando preserva os volumes. Para reiniciar sem dados locais, use deliberadamente `docker compose down --volumes`.
+
+## Verificação
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e
+npm run build
+npm run format:check
+```
+
+Os mesmos comandos são executados por `.github/workflows/ci.yml` em pushes e pull requests.
+
+Para a verificação manual do fluxo vertical, cadastre um artigo sem DOI e um TCC completo sem DOI. O primeiro deve receber `MISSING_DOI`; o segundo não deve receber essa pendência. Ambos permanecem na quarentena enquanto não existir o fluxo futuro de aprovação e nenhum deles aparece no catálogo principal.
+
+## Variáveis de ambiente
+
+O arquivo `.env.example` documenta as variáveis necessárias:
+
+| Variável                | Uso                                                            |
+| ----------------------- | -------------------------------------------------------------- |
+| `MONGODB_ROOT_USERNAME` | Usuário administrador criado no MongoDB local.                 |
+| `MONGODB_ROOT_PASSWORD` | Senha local fornecida ao contêiner; deve permanecer em `.env`. |
+| `MONGODB_DATABASE`      | Banco da aplicação.                                            |
+| `MONGODB_PORT`          | Porta local publicada pelo Compose.                            |
+| `MONGODB_URI`           | URI usada pelo único `MongoClient` da API.                     |
+| `PORT`                  | Porta HTTP da API.                                             |
+| `CORS_ORIGIN`           | Origens locais permitidas, separadas por vírgula.              |
+| `VITE_API_BASE_URL`     | Base versionada da API consultada pelo frontend.               |
+
+O backend valida a configuração na inicialização com `@nestjs/config` e Joi. Nenhuma resposta de health check inclui a URI ou as credenciais.
+
+## Skills do projeto
+
+As skills são instruções para o assistente de desenvolvimento. São opcionais para executar o SciShelf e ficam em `.agents/skills/`, junto ao código do projeto. Não são pacotes npm nem serviços da aplicação.
+
+### Skills utilizadas
+
+| Skill                                  | Pasta em `.agents/skills/`             | Finalidade                                                                   | Origem                                                                                                                                              |
+| -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scientific-repository-architecture`   | `scientific-repository-architecture`   | Preservar arquitetura e responsabilidades dos módulos.                       | Criada para o SciShelf a partir da AV2.                                                                                                             |
+| `scientific-repository-business-rules` | `scientific-repository-business-rules` | Preservar regras de DOI, quarentena, pastas e histórico.                     | Criada para o SciShelf a partir da AV2.                                                                                                             |
+| `nestjs-backend-conventions`           | `nestjs-backend-conventions`           | Orientar controllers, serviços, repositórios, DTOs e testes.                 | Criada para o SciShelf.                                                                                                                             |
+| `mongodb-schema-design`                | `mongodb-schema-design`                | Orientar modelagem documental e relacionamentos.                             | [MongoDB](https://github.com/mongodb/agent-skills/tree/59c4a4ebed23666834c8c698a76afa91cd689365/skills/mongodb-schema-design), revisão `59c4a4e`.   |
+| `mongodb-query-optimizer`              | `mongodb-query-optimizer`              | Orientar análise de consultas e índices quando houver demanda de desempenho. | [MongoDB](https://github.com/mongodb/agent-skills/tree/59c4a4ebed23666834c8c698a76afa91cd689365/skills/mongodb-query-optimizer), revisão `59c4a4e`. |
+| `vercel-react-best-practices`          | `react-best-practices`                 | Orientar componentes e desempenho do React.                                  | [Vercel](https://github.com/vercel-labs/agent-skills/tree/1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62/skills/react-best-practices), revisão `1a2c79d`. |
+| `daisyui`                              | `daisyui`                              | Orientar componentes, cores e configuração do daisyUI 5.                     | [daisyUI](https://github.com/saadeghi/daisyui/tree/43bc54e9ea25a0f26d85392c169dae6b9839d6e5/skills/daisyui), revisão `43bc54e`.                     |
+
+A pasta daisyUI inclui os guias auxiliares `daisyui-colors`, `daisyui-config`, `daisyui-install` e `daisyui-usage`; eles acompanham a skill principal e não exigem downloads separados. As origens completas, licenças, revisões e arquivos instalados estão em [docs/external-skills-review.md](docs/external-skills-review.md).
+
+### Uso após clonar o SciShelf
+
+As sete pastas já fazem parte dos arquivos do projeto. Depois de clonar, não é necessário reinstalar as skills externas ou copiá-las para uma pasta global. Abra a raiz `scishelf/` no Codex para utilizar as skills locais, conforme a [documentação oficial da OpenAI](https://learn.chatgpt.com/docs/build-skills). Caso alguma skill não apareça após uma alteração, reinicie o Codex.
+
+Confira os arquivos principais a partir da raiz:
+
+```bash
+for skill in scientific-repository-architecture scientific-repository-business-rules nestjs-backend-conventions mongodb-schema-design mongodb-query-optimizer react-best-practices daisyui; do
+  if test -r ".agents/skills/$skill/SKILL.md"; then
+    printf 'OK: %s\n' "$skill"
+  else
+    printf 'Ausente: %s\n' "$skill"
+  fi
+done
+```
+
+As três skills próprias não são instaladas de terceiros: mantenha suas pastas junto ao projeto e recupere-as da cópia do SciShelf em caso de ausência.
+
+### Recuperação das skills externas ausentes
+
+Use esta seção somente se uma pasta externa estiver ausente. Antes de baixar ou atualizar instruções de terceiros, revise o conteúdo e obtenha autorização do responsável pelo projeto. Use as revisões fixadas abaixo para reproduzir a instalação revisada; não substitua automaticamente por versões mais recentes.
+
+Na instalação do Codex usada neste projeto, o instalador de sistema fica em `skills/.system/skill-installer/scripts/install-skill-from-github.py`, dentro de `CODEX_HOME` (por padrão, `~/.codex`). Ele requer Python 3 e acesso à rede. Localize-o:
+
+```bash
+SCISHELF_SKILL_INSTALLER="${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py"
+test -f "$SCISHELF_SKILL_INSTALLER"
+```
+
+Se o arquivo não existir na instalação do integrante, use a skill de sistema `skill-installer` no próprio Codex, informando a URL com revisão da tabela e solicitando expressamente destino em `.agents/skills/` deste projeto. Não use o destino global padrão. A localização do script acima foi verificada neste ambiente e pode variar em outras instalações do Codex.
+
+Execute, na raiz do SciShelf, apenas os comandos correspondentes às pastas ausentes. O instalador recusa sobrescrever diretórios existentes:
+
+```bash
+# MongoDB: modelo de dados
+python3 "$SCISHELF_SKILL_INSTALLER" --repo mongodb/agent-skills --ref 59c4a4ebed23666834c8c698a76afa91cd689365 --path skills/mongodb-schema-design --method download --dest "$PWD/.agents/skills"
+
+# MongoDB: consultas e índices
+python3 "$SCISHELF_SKILL_INSTALLER" --repo mongodb/agent-skills --ref 59c4a4ebed23666834c8c698a76afa91cd689365 --path skills/mongodb-query-optimizer --method download --dest "$PWD/.agents/skills"
+
+# React: a pasta se chama react-best-practices
+python3 "$SCISHELF_SKILL_INSTALLER" --repo vercel-labs/agent-skills --ref 1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62 --path skills/react-best-practices --method download --dest "$PWD/.agents/skills"
+
+# daisyUI: inclui os guias e as referências de componentes
+python3 "$SCISHELF_SKILL_INSTALLER" --repo saadeghi/daisyui --ref 43bc54e9ea25a0f26d85392c169dae6b9839d6e5 --path skills/daisyui --method download --dest "$PWD/.agents/skills"
+```
+
+Ao recuperar daisyUI da origem, preserve também a licença MIT da raiz do mesmo commit, que já acompanha a cópia do SciShelf:
+
+```bash
+curl --fail --location https://raw.githubusercontent.com/saadeghi/daisyui/43bc54e9ea25a0f26d85392c169dae6b9839d6e5/LICENSE --output .agents/skills/daisyui/LICENSE
+```
+
+O instalador copia somente as pastas selecionadas; os comandos acima não executam scripts dos repositórios de origem. Confira os arquivos, referências e licenças conforme o registro de revisão antes de utilizar as instruções recuperadas.
+
+### Uso no desenvolvimento e manutenção
+
+É possível pedir explicitamente ao Codex, por exemplo:
+
+```text
+Use scientific-repository-architecture e scientific-repository-business-rules para planejar a próxima funcionalidade conforme a AV2.
+Use nestjs-backend-conventions para implementar a API dessa funcionalidade.
+Use daisyui e vercel-react-best-practices para implementar a interface React.
+```
+
+A biblioteca daisyUI, o Tailwind e as demais dependências da aplicação são instalados separadamente por `npx --yes npm@12.2.2 ci`, conforme o lockfile. Instalar a skill não instala a biblioteca, e executar `npm ci` não instala skills.
+
+Orientações exclusivas de Atlas, nuvem ou Next.js não alteram a arquitetura da AV2. As skills externas não autorizam configurar MCP, serviços pagos, autenticação ou dependências adicionais. Ao atualizar uma skill externa, revise a nova origem, obtenha autorização antes de substituir arquivos e atualize o registro de revisão. Skills do projeto devem continuar disponíveis no repositório para os demais integrantes.
+
+## Documentação acadêmica
+
+- [Especificação da AV2](AV2_BDII_Overleaf_ABNT__4_.pdf)
+- [Decisões de implementação](docs/implementation-decisions.md)
+- [Relatório e verificações da ETAPA 4](docs/etapa4-validation.md)
+
+O roteiro original `SciShelf_PROMPT_CODEX_BASE.md`, citado nos registros históricos, não está presente nesta cópia do projeto. A configuração para novos integrantes está descrita neste README; o escopo e as decisões continuam disponíveis no PDF e nos documentos acima.
+
+## Solução de problemas
+
+- Se `npm install` com o npm 10 falhar em `@npmcli/arborist` com menção a `edgesOut`, execute o comando de instalação documentado com npm 12.2.2.
+- Se uma porta estiver ocupada, defina outra no shell, por exemplo `PORT=3001 npm run dev:backend`.
+- Se o Docker responder que o daemon está inacessível, inicie o serviço Docker. Em Linux, confirme com `docker info`; se houver erro de permissão, configure seu usuário para acessar o daemon conforme a política do sistema e abra uma nova sessão.
+- Se as credenciais do `.env` forem alteradas depois da primeira inicialização, o usuário persistido não muda automaticamente. Restaure os valores anteriores ou recrie deliberadamente os volumes com `docker compose down --volumes`.
+- Para inspecionar a inicialização, use `docker compose ps --all` e `docker compose logs mongo mongo-rs-init`.
+- Se uma skill recém-instalada não aparecer, abra uma nova sessão do Codex na raiz `scishelf/`.

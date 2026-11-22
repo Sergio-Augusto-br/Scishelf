@@ -1,0 +1,70 @@
+import { MongoClient } from 'mongodb';
+
+const uri = process.env.MONGODB_URI;
+const databaseName = process.env.MONGODB_DATABASE;
+
+if (!uri || !databaseName) {
+  throw new Error('Defina MONGODB_URI e MONGODB_DATABASE');
+}
+
+const client = new MongoClient(uri, { appName: 'SciShelf index management' });
+
+try {
+  await client.connect();
+  const database = client.db(databaseName);
+  const documents = database.collection('scientific_documents');
+  const authors = database.collection('authors');
+
+  const indexNames = [];
+  indexNames.push(
+    await documents.createIndex(
+      { 'authors.authorId': 1 },
+      { name: 'I04_documents_author_id' },
+    ),
+  );
+  indexNames.push(
+    await documents.createIndex(
+      { normalizedDoi: 1 },
+      {
+        name: 'I06_documents_normalized_doi_unique',
+        unique: true,
+        partialFilterExpression: { normalizedDoi: { $type: 'string' } },
+      },
+    ),
+  );
+  indexNames.push(
+    await documents.createIndex(
+      {
+        validationStatus: 1,
+        visibility: 1,
+        deletedAt: 1,
+        documentType: 1,
+        year: -1,
+        _id: 1,
+      },
+      { name: 'I07_documents_catalog' },
+    ),
+  );
+  indexNames.push(
+    await documents.createIndex(
+      { title: 'text', 'metadata.keywords': 'text' },
+      {
+        name: 'I08_documents_bibliographic_text',
+        default_language: 'none',
+      },
+    ),
+  );
+  indexNames.push(
+    await authors.createIndex(
+      { canonicalName: 1 },
+      {
+        name: 'I13_authors_canonical_name',
+        collation: { locale: 'pt', strength: 2 },
+      },
+    ),
+  );
+
+  console.log(`Índices verificados: ${indexNames.join(', ')}`);
+} finally {
+  await client.close();
+}

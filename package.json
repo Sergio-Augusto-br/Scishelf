@@ -1,0 +1,39 @@
+{
+  "name": "scishelf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SciShelf — Repositório e Gerenciador Científico",
+  "packageManager": "npm@12.2.2",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0 <23",
+    "npm": ">=12.2.2"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names frontend,backend --prefix-colors cyan,magenta \"npm run dev --workspace @scishelf/frontend\" \"npm run start:dev --workspace @scishelf/backend\"",
+    "dev:frontend": "npm run dev --workspace @scishelf/frontend",
+    "dev:backend": "npm run start:dev --workspace @scishelf/backend",
+    "db:indexes": "node --env-file=.env scripts/create-indexes.mjs",
+    "lint": "npm run lint --workspaces --if-present",
+    "lint:fix": "npm run lint:fix --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e --workspace @scishelf/backend",
+    "build": "npm run build --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.14.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.14.0",
+    "prettier": "^3.9.10",
+    "typescript-eslint": "^8.72.1"
+  }
+}

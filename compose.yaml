@@ -1,0 +1,88 @@
+name: scishelf
+
+services:
+  mongo-keyfile-init:
+    image: mongo:8.0.34
+    entrypoint: ['/bin/bash', '-c']
+    command:
+      - |
+        set -euo pipefail
+        if [[ ! -s /keyfile/mongodb-keyfile ]]; then
+          openssl rand -base64 756 > /keyfile/mongodb-keyfile
+        fi
+        chmod 400 /keyfile/mongodb-keyfile
+        chown 999:999 /keyfile/mongodb-keyfile
+    volumes:
+      - mongo_keyfile:/keyfile
+    restart: 'no'
+
+  mongo:
+    image: mongo:8.0.34
+    command:
+      - mongod
+      - --replSet
+      - rs0
+      - --bind_ip_all
+      - --keyFile
+      - /etc/mongo-keyfile/mongodb-keyfile
+    depends_on:
+      mongo-keyfile-init:
+        condition: service_completed_successfully
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:?Defina MONGODB_DATABASE}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD:?Defina MONGODB_ROOT_PASSWORD}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_ROOT_USERNAME:?Defina MONGODB_ROOT_USERNAME}
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'mongosh --quiet --host localhost --port 27017 --username "$${MONGO_INITDB_ROOT_USERNAME}" --password "$${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin --eval "quit(db.hello().isWritablePrimary ? 0 : 2)"',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    ports:
+      - '127.0.0.1:${MONGODB_PORT:-27017}:27017'
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+      - mongo_keyfile:/etc/mongo-keyfile:ro
+
+  mongo-rs-init:
+    image: mongo:8.0.34
+    entrypoint: ['/bin/bash', '-c']
+    command:
+      - |
+        set -euo pipefail
+        auth=(--host mongo --port 27017 --username "$${MONGODB_ROOT_USERNAME}" --password "$${MONGODB_ROOT_PASSWORD}" --authenticationDatabase admin --quiet)
+        until mongosh "$${auth[@]}" --eval 'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 2)'; do
+          sleep 2
+        done
+        mongosh "$${auth[@]}" --eval '
+          try {
+            rs.status();
+          } catch (error) {
+            if (error.codeName === "NotYetInitialized") {
+              rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongo:27017" }] });
+            } else {
+              throw error;
+            }
+          }
+        '
+        until mongosh "$${auth[@]}" --eval 'quit(db.hello().isWritablePrimary ? 0 : 2)'; do
+          sleep 2
+        done
+    depends_on:
+      mongo:
+        condition: service_started
+    environment:
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD:?Defina MONGODB_ROOT_PASSWORD}
+      MONGODB_ROOT_USERNAME: ${MONGODB_ROOT_USERNAME:?Defina MONGODB_ROOT_USERNAME}
+    restart: 'no'
+
+volumes:
+  mongo_config:
+  mongo_data:
+  mongo_keyfile:

@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+package-lock.json
+*.pdf
+SciShelf_PROMPT_CODEX_BASE.md
+docs/external-skills-review.md
+.agents/skills/mongodb-schema-design
+.agents/skills/mongodb-query-optimizer
+.agents/skills/react-best-practices
+.agents/skills/daisyui
