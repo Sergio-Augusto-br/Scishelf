@@ -3,10 +3,17 @@ import {
   listCatalog,
   listQuarantine,
   type DocumentPage,
+  type DocumentSearch,
+  type DocumentType,
+  documentTypeLabels,
+  searchMetadataLabels,
 } from '../api/documents';
 import { listRepositories, type RepositoryPage } from '../api/folders';
 import { CreateRepositoryForm } from '../components/CreateRepositoryForm';
 import { DocumentCard } from '../components/DocumentCard';
+import { AuthorLookup } from '../components/AuthorLookup';
+import { typeMetadata } from '../metadata';
+import type { AuthorIdentity } from '../api/documents';
 import { RepositoryCard } from '../components/RepositoryCard';
 
 export type CatalogView = 'repositories' | 'approved' | 'quarantine';
@@ -15,6 +22,8 @@ export interface CatalogFilters {
   view: CatalogView;
   q: string;
   page: number;
+  bibliographic?: Omit<DocumentSearch, 'q' | 'page'>;
+  author?: AuthorIdentity;
 }
 
 interface CatalogPageProps {
@@ -24,13 +33,44 @@ interface CatalogPageProps {
 
 export function CatalogPage({ filters, onChange }: CatalogPageProps) {
   const [search, setSearch] = useState(filters.q);
+  const [type, setType] = useState<DocumentType | ''>(
+    filters.bibliographic?.documentType ?? '',
+  );
+  const [author, setAuthor] = useState<AuthorIdentity | undefined>(
+    filters.author,
+  );
+  const allowedMetadata = Object.entries(searchMetadataLabels).filter(
+    ([key]) => !type || (typeMetadata[type] as readonly string[]).includes(key),
+  );
   const [creating, setCreating] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [notice, setNotice] = useState('');
 
   function searchCatalog(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    onChange({ ...filters, q: search.trim(), page: 1 });
+    const data = new FormData(event.currentTarget);
+    const fields = Object.fromEntries(
+      ['doi', 'year', ...allowedMetadata.map(([key]) => key)].flatMap((key) => {
+        const value = data.get(key);
+        return typeof value === 'string' && value.trim()
+          ? [[key, value.trim()]]
+          : [];
+      }),
+    );
+    onChange({
+      ...filters,
+      q: search.trim(),
+      page: 1,
+      author,
+      bibliographic:
+        filters.view === 'repositories'
+          ? undefined
+          : {
+              ...fields,
+              documentType: type || undefined,
+              authorId: author?.id,
+            },
+    });
   }
 
   return (
@@ -103,6 +143,81 @@ export function CatalogPage({ filters, onChange }: CatalogPageProps) {
         <button className="btn" type="submit">
           Buscar
         </button>
+        {filters.view !== 'repositories' && (
+          <details
+            className="rounded-box border border-base-300 p-4 md:col-span-3"
+            open={
+              filters.bibliographic &&
+              Object.values(filters.bibliographic).some(Boolean)
+                ? true
+                : undefined
+            }
+          >
+            <summary className="cursor-pointer font-semibold">
+              Filtros bibliográficos
+            </summary>
+            <div className="mt-4 grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="grid gap-1 text-sm">
+                Tipo documental
+                <select
+                  className="select w-full"
+                  value={type}
+                  onChange={(event) =>
+                    setType(event.target.value as DocumentType | '')
+                  }
+                >
+                  <option value="">Todos</option>
+                  {Object.entries(documentTypeLabels).map(([value, label]) => (
+                    <option value={value} key={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm">
+                Ano
+                <input
+                  className="input w-full"
+                  type="number"
+                  name="year"
+                  min={1000}
+                  max={9999}
+                  defaultValue={filters.bibliographic?.year}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                DOI
+                <input
+                  className="input w-full"
+                  name="doi"
+                  maxLength={500}
+                  defaultValue={filters.bibliographic?.doi}
+                />
+              </label>
+              {allowedMetadata.map(([key, label]) => (
+                <label className="grid gap-1 text-sm" key={key}>
+                  {label}
+                  <input
+                    className="input w-full"
+                    name={key}
+                    maxLength={500}
+                    defaultValue={
+                      filters.bibliographic?.[
+                        key as keyof typeof searchMetadataLabels
+                      ]
+                    }
+                  />
+                </label>
+              ))}
+              <div className="sm:col-span-2">
+                <AuthorLookup
+                  selected={author}
+                  onSelect={(identity) => setAuthor(identity ?? undefined)}
+                />
+              </div>
+            </div>
+          </details>
+        )}
       </form>
 
       <section
@@ -179,11 +294,11 @@ function CatalogResults({
 }) {
   const [state, setState] = useState<RequestState>({ status: 'loading' });
   const [requestKey, setRequestKey] = useState(0);
-  const { view, q, page } = filters;
+  const { view, q, page, bibliographic } = filters;
 
   useEffect(() => {
     const controller = new AbortController();
-    loadResults(view, { q, page }, controller.signal)
+    loadResults(view, { q, page, ...bibliographic }, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setState({ status: 'success', data });
       })
@@ -199,7 +314,7 @@ function CatalogResults({
         }
       });
     return () => controller.abort();
-  }, [view, q, page, requestKey]);
+  }, [view, q, page, bibliographic, requestKey]);
 
   if (state.status === 'loading')
     return (
@@ -314,13 +429,16 @@ function CatalogResults({
 
 async function loadResults(
   view: CatalogView,
-  options: { q: string; page: number },
+  options: DocumentSearch,
   signal: AbortSignal,
 ): Promise<CatalogData> {
   if (view === 'repositories') {
     return {
       kind: 'repositories',
-      page: await listRepositories(options, signal),
+      page: await listRepositories(
+        { q: options.q, page: options.page },
+        signal,
+      ),
     };
   }
   const result =

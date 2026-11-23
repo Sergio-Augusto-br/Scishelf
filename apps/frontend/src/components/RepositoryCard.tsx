@@ -26,7 +26,11 @@ export function RepositoryCard({ repository }: { repository: Repository }) {
             strokeWidth="2"
           />
         </svg>
-        <h4 className="card-title text-base">{repository.title}</h4>
+        <h4 className="card-title text-base">
+          <a className="link link-hover" href={`#folders/${repository.id}`}>
+            {repository.title}
+          </a>
+        </h4>
         <p className="text-sm text-base-content/70">
           {repository.description ?? 'Sem descrição.'}
         </p>

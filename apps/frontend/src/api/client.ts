@@ -33,7 +33,9 @@ export async function requestJson<T>(
       ...options,
       headers: {
         Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(typeof options.body === 'string'
+          ? { 'Content-Type': 'application/json' }
+          : {}),
         ...options.headers,
       },
     });

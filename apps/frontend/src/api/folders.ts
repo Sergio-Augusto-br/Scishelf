@@ -1,4 +1,5 @@
 import { requestJson } from './client';
+import type { ScientificDocument } from './documents';
 
 export interface Repository {
   id: string;
@@ -37,4 +38,49 @@ export function createRepository(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export interface FolderContents {
+  items: Array<{ id: string; addedAt: string; document: ScientificDocument }>;
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export function getRepository(id: string, signal?: AbortSignal) {
+  return requestJson<Repository>(`/folders/${encodeURIComponent(id)}`, {
+    signal,
+  });
+}
+
+export function listFolderDocuments(
+  id: string,
+  options: {
+    page: number;
+    documentType?: string;
+    fromYear?: string;
+    toYear?: string;
+  },
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options))
+    if (value) query.set(key, String(value));
+  return requestJson<FolderContents>(
+    `/folders/${encodeURIComponent(id)}/documents?${query}`,
+    { signal },
+  );
+}
+
+export function setFolderDocument(
+  folderId: string,
+  documentId: string,
+  linked: boolean,
+) {
+  return requestJson<null>(
+    `/folders/${encodeURIComponent(folderId)}/documents/${encodeURIComponent(documentId)}`,
+    {
+      method: linked ? 'PUT' : 'DELETE',
+    },
+  );
 }

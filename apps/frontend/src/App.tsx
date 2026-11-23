@@ -3,10 +3,16 @@ import './App.css';
 import { ServiceStatus } from './components/ServiceStatus';
 import { CatalogPage, type CatalogFilters } from './pages/CatalogPage';
 import { DocumentDetailsPage } from './pages/DocumentDetailsPage';
+import { RepositoryDetailsPage } from './pages/RepositoryDetailsPage';
+import { NetworksPage } from './pages/NetworksPage';
 import { NewDocumentPage } from './pages/NewDocumentPage';
 
 type Route =
-  { name: 'catalog' } | { name: 'new' } | { name: 'document'; id: string };
+  | { name: 'catalog' }
+  | { name: 'new' }
+  | { name: 'document'; id: string; historical?: boolean }
+  | { name: 'folder'; id: string }
+  | { name: 'networks'; id?: string };
 
 function App() {
   const [route, setRoute] = useState<Route>(readRoute);
@@ -68,6 +74,17 @@ function App() {
                   Novo documento
                 </a>
               </li>
+              <li>
+                <a
+                  href="#networks"
+                  aria-current={route.name === 'networks' ? 'page' : undefined}
+                  className={
+                    route.name === 'networks' ? 'menu-active' : undefined
+                  }
+                >
+                  Redes científicas
+                </a>
+              </li>
             </ul>
           </nav>
         </div>
@@ -83,7 +100,17 @@ function App() {
         )}
         {route.name === 'new' && <NewDocumentPage />}
         {route.name === 'document' && (
-          <DocumentDetailsPage id={route.id} key={route.id} />
+          <DocumentDetailsPage
+            id={route.id}
+            key={`${route.id}-${route.historical ?? false}`}
+            historical={route.historical}
+          />
+        )}
+        {route.name === 'folder' && (
+          <RepositoryDetailsPage id={route.id} key={route.id} />
+        )}
+        {route.name === 'networks' && (
+          <NetworksPage initialId={route.id} key={route.id ?? 'networks'} />
         )}
       </main>
       <footer className="site-footer border-t border-base-300 px-4 py-6 text-center text-xs text-base-content/70">
@@ -96,10 +123,12 @@ function App() {
 function readRoute(): Route {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash === 'new') return { name: 'new' };
-  if (hash.startsWith('documents/')) {
-    const id = hash.slice('documents/'.length);
-    if (id) return { name: 'document', id };
-  }
+  const [resource, id] = hash.split('/');
+  if (resource === 'networks') return { name: 'networks', id };
+  if (resource === 'documents' && id) return { name: 'document', id };
+  if (resource === 'history' && id)
+    return { name: 'document', id, historical: true };
+  if (resource === 'folders' && id) return { name: 'folder', id };
   return { name: 'catalog' };
 }
 

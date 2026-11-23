@@ -2,22 +2,36 @@ import { useEffect, useState } from 'react';
 import {
   documentTypeLabels,
   getDocument,
+  getHistoricalDocument,
   type ScientificDocument,
 } from '../api/documents';
+import { ApiError } from '../api/client';
+import { DocumentActions } from '../components/DocumentActions';
+import { DocumentCitations } from '../components/DocumentCitations';
+import { metadataLabels } from '../metadata';
 
 type PageState =
   | { status: 'loading' }
   | { status: 'success'; document: ScientificDocument }
   | { status: 'error'; message: string };
 
-export function DocumentDetailsPage({ id }: { id: string }) {
+export function DocumentDetailsPage({
+  id,
+  historical = false,
+}: {
+  id: string;
+  historical?: boolean;
+}) {
   const [requestKey, setRequestKey] = useState(0);
   const [state, setState] = useState<PageState>({ status: 'loading' });
 
   useEffect(() => {
     const controller = new AbortController();
-    getDocument(id, controller.signal)
-      .then((document) => setState({ status: 'success', document }))
+    loadDocument(id, historical, controller.signal)
+      .then((document) => {
+        if (!controller.signal.aborted)
+          setState({ status: 'success', document });
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
@@ -30,7 +44,38 @@ export function DocumentDetailsPage({ id }: { id: string }) {
         }
       });
     return () => controller.abort();
-  }, [id, requestKey]);
+  }, [id, historical, requestKey]);
+
+  const record = state.status === 'success' ? state.document : undefined;
+  const shouldPoll =
+    !!record &&
+    !record.fileOperation?.manualReviewAt &&
+    ((record.storageStatus === 'pending' && !!record.fileId) ||
+      record.storageStatus === 'cleanup_pending' ||
+      (record.storageStatus === 'ready' &&
+        (record.extraction.metadataStatus === 'pending' ||
+          record.extraction.referencesStatus === 'pending')));
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void loadDocument(id, historical, controller.signal)
+        .then((document) => {
+          if (!controller.signal.aborted)
+            setState((previous) =>
+              previous.status === 'success' &&
+              previous.document.revision > document.revision
+                ? previous
+                : { status: 'success', document },
+            );
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [id, historical, shouldPoll]);
 
   function retry(): void {
     setState({ status: 'loading' });
@@ -77,6 +122,7 @@ export function DocumentDetailsPage({ id }: { id: string }) {
   }
 
   const document = state.document;
+  const isHistorical = !!document.deletedAt;
   return (
     <article
       aria-labelledby="document-title"
@@ -125,12 +171,28 @@ export function DocumentDetailsPage({ id }: { id: string }) {
           Dados bibliográficos
         </h3>
         <dl className="metadata-grid grid gap-5 sm:grid-cols-2">
-          <MetadataItem
-            label="Autoria"
-            value={document.authors
-              .map((author) => author.nameSnapshot)
-              .join(', ')}
-          />
+          <div>
+            <dt className="text-xs font-semibold text-base-content/70">
+              Autoria
+            </dt>
+            <dd className="mt-1">
+              <ul className="grid gap-1">
+                {document.authors.map((author, index) => (
+                  <li
+                    key={`${author.authorId ?? author.nameSnapshot}-${index}`}
+                  >
+                    {author.authorId ? (
+                      <a className="link" href={`#networks/${author.authorId}`}>
+                        {author.nameSnapshot}
+                      </a>
+                    ) : (
+                      author.nameSnapshot
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
           <MetadataItem label="Ano" value={document.year} />
           <MetadataItem
             label="DOI normalizado"
@@ -139,7 +201,7 @@ export function DocumentDetailsPage({ id }: { id: string }) {
           {Object.entries(document.metadata).map(([key, valueToShow]) => (
             <MetadataItem
               key={key}
-              label={metadataLabels[key] ?? key}
+              label={metadataLabels[key as keyof typeof metadataLabels] ?? key}
               value={valueToShow}
             />
           ))}
@@ -183,9 +245,17 @@ export function DocumentDetailsPage({ id }: { id: string }) {
           <MetadataItem
             label="Arquivo PDF"
             value={
-              storageLabels[document.storageStatus] ?? document.storageStatus
+              document.storageStatus === 'pending' && document.fileId
+                ? 'Envio pendente'
+                : storageLabels[document.storageStatus]
             }
           />
+          {document.deletedAt && (
+            <MetadataItem
+              label="Excluído em"
+              value={formatDate(document.deletedAt)}
+            />
+          )}
           <MetadataItem
             label="Criado em"
             value={formatDate(document.createdAt)}
@@ -196,28 +266,19 @@ export function DocumentDetailsPage({ id }: { id: string }) {
           />
         </dl>
       </section>
+      <DocumentActions
+        record={document}
+        onChange={(value) => setState({ status: 'success', document: value })}
+        onRefresh={retry}
+      />
+      <DocumentCitations
+        id={id}
+        historical={isHistorical}
+        refresh={document.extraction.processedAt ?? ''}
+      />
     </article>
   );
 }
-
-const metadataLabels: Record<string, string> = {
-  doi: 'DOI informado',
-  keywords: 'Palavras-chave',
-  journal: 'Periódico',
-  conference: 'Conferência',
-  pages: 'Páginas',
-  institution: 'Instituição',
-  program: 'Programa',
-  degree: 'Nível',
-  advisor: 'Orientação',
-  course: 'Curso',
-  organization: 'Organização',
-  reportNumber: 'Número do relatório',
-  version: 'Versão',
-  laboratory: 'Laboratório',
-  protocolDate: 'Data do protocolo',
-  protocolId: 'Identificador institucional',
-};
 
 const visibilityLabels = {
   restricted: 'Restrito',
@@ -228,6 +289,7 @@ const visibilityLabels = {
 const storageLabels: Record<string, string> = {
   pending: 'Ainda não enviado',
   ready: 'Disponível',
+  unavailable: 'Envio incompleto · reenvio disponível',
   cleanup_pending: 'Remoção pendente',
   removed: 'Removido',
 };
@@ -263,4 +325,18 @@ function formatDate(value: string): string {
     dateStyle: 'short',
     timeStyle: 'short',
   }).format(date);
+}
+
+async function loadDocument(
+  id: string,
+  historical: boolean,
+  signal: AbortSignal,
+): Promise<ScientificDocument> {
+  if (historical) return getHistoricalDocument(id, signal);
+  try {
+    return await getDocument(id, signal);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 404) throw error;
+    return getHistoricalDocument(id, signal);
+  }
 }
