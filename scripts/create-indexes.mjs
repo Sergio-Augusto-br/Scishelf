@@ -106,6 +106,15 @@ try {
     await database
       .collection('folder_documents')
       .createIndex({ documentId: 1 }, { name: 'I10_folder_links_document' }),
+    await documents.createIndex({ fileId: 1 }, { name: 'I11_documents_file' }),
+    await documents.createIndex(
+      { contentHash: 1 },
+      { name: 'I12_documents_content_hash' },
+    ),
+    await documents.createIndex(
+      { storageStatus: 1, 'fileOperation.nextAttemptAt': 1 },
+      { name: 'documents_file_recovery_schedule' },
+    ),
   );
 
   console.log(`Índices verificados: ${indexNames.join(', ')}`);
