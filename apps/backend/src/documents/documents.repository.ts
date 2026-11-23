@@ -2,9 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { ClientSession, Filter, MongoServerError, ObjectId } from 'mongodb';
 import { DatabaseService } from '../database/database.service.js';
 import {
-  DocumentType,
+  catalogVisibility,
   ScientificDocument,
 } from './domain/scientific-document.js';
+import {
+  ListDocumentsQueryDto,
+  searchableMetadata,
+} from './dto/list-documents-query.dto.js';
+import { normalizeDoi } from '../validation/bibliographic-validation.service.js';
 
 export class DuplicateDoiError extends Error {
   constructor() {
@@ -15,13 +20,6 @@ export class DuplicateDoiError extends Error {
 export interface DocumentPage {
   items: ScientificDocument[];
   total: number;
-}
-
-export interface DocumentPageOptions {
-  page: number;
-  limit: number;
-  documentType?: DocumentType;
-  q?: string;
 }
 
 @Injectable()
@@ -49,26 +47,23 @@ export class DocumentsRepository {
     );
   }
 
-  async findCatalog(options: DocumentPageOptions): Promise<DocumentPage> {
-    const filter: Filter<ScientificDocument> = {
-      validationStatus: 'approved',
-      visibility: 'public',
-      deletedAt: null,
-      ...(options.documentType ? { documentType: options.documentType } : {}),
-      ...(options.q ? { $text: { $search: options.q } } : {}),
-    };
-    return this.findPage(filter, options);
+  async findCatalog(options: ListDocumentsQueryDto): Promise<DocumentPage> {
+    return this.findPage(
+      { ...catalogVisibility, ...bibliographicFilters(options) },
+      options,
+    );
   }
 
-  async findQuarantine(options: DocumentPageOptions): Promise<DocumentPage> {
-    const filter: Filter<ScientificDocument> = {
-      validationStatus: 'quarantine',
-      visibility: 'restricted',
-      deletedAt: null,
-      ...(options.documentType ? { documentType: options.documentType } : {}),
-      ...(options.q ? { $text: { $search: options.q } } : {}),
-    };
-    return this.findPage(filter, options);
+  async findQuarantine(options: ListDocumentsQueryDto): Promise<DocumentPage> {
+    return this.findPage(
+      {
+        validationStatus: 'quarantine',
+        visibility: 'restricted',
+        deletedAt: null,
+        ...bibliographicFilters(options),
+      },
+      options,
+    );
   }
 
   async replace(
@@ -97,12 +92,21 @@ export class DocumentsRepository {
 
   private async findPage(
     filter: Filter<ScientificDocument>,
-    options: DocumentPageOptions,
+    options: ListDocumentsQueryDto,
   ): Promise<DocumentPage> {
+    if (options.doi && !options.q) {
+      const document = await this.collection.findOne(filter, {
+        timeoutMS: 2000,
+      });
+      return {
+        items: document && options.page === 1 ? [document] : [],
+        total: document ? 1 : 0,
+      };
+    }
     const skip = (options.page - 1) * options.limit;
     const [items, total] = await Promise.all([
       this.collection
-        .find(filter)
+        .find(filter, { maxTimeMS: 2000, timeoutMS: 2000 })
         .sort(
           options.q
             ? { score: { $meta: 'textScore' }, _id: 1 }
@@ -111,7 +115,10 @@ export class DocumentsRepository {
         .skip(skip)
         .limit(options.limit)
         .toArray(),
-      this.collection.countDocuments(filter),
+      this.collection.countDocuments(filter, {
+        maxTimeMS: 2000,
+        timeoutMS: 2000,
+      }),
     ]);
 
     return { items, total };
@@ -127,4 +134,25 @@ export class DocumentsRepository {
     }
     throw error;
   }
+}
+
+function bibliographicFilters(
+  options: ListDocumentsQueryDto,
+): Filter<ScientificDocument> {
+  return {
+    ...(options.documentType ? { documentType: options.documentType } : {}),
+    ...(options.q ? { $text: { $search: options.q } } : {}),
+    ...(options.doi
+      ? { normalizedDoi: { $eq: normalizeDoi(options.doi), $type: 'string' } }
+      : {}),
+    ...(options.authorId
+      ? { 'authors.authorId': new ObjectId(options.authorId) }
+      : {}),
+    ...(options.year ? { year: options.year } : {}),
+    ...Object.fromEntries(
+      searchableMetadata.flatMap((key) =>
+        options[key] ? [[`metadata.${key}`, options[key]]] : [],
+      ),
+    ),
+  };
 }

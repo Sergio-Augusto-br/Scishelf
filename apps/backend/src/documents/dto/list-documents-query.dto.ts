@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
+  IsMongoId,
   IsOptional,
   IsString,
   Max,
@@ -38,4 +39,67 @@ export class ListDocumentsQueryDto {
   @IsString()
   @MaxLength(200)
   q?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsMongoId()
+  authorId?: string;
+
+  @ApiPropertyOptional({ minimum: 1000, maximum: 9999 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1000)
+  @Max(9999)
+  year?: number;
+
+  @BibliographicText()
+  doi?: string;
+
+  @BibliographicText()
+  journal?: string;
+
+  @BibliographicText()
+  conference?: string;
+
+  @BibliographicText()
+  institution?: string;
+
+  @BibliographicText()
+  program?: string;
+
+  @BibliographicText()
+  course?: string;
+
+  @BibliographicText()
+  organization?: string;
+
+  @BibliographicText()
+  reportNumber?: string;
+
+  @BibliographicText()
+  version?: string;
+}
+
+export const searchableMetadata = [
+  'journal',
+  'conference',
+  'institution',
+  'program',
+  'course',
+  'organization',
+  'reportNumber',
+  'version',
+] as const;
+
+function BibliographicText(): PropertyDecorator {
+  return (target, key) => {
+    ApiPropertyOptional({ maxLength: 500 })(target, key);
+    IsOptional()(target, key);
+    IsString()(target, key);
+    MaxLength(500)(target, key);
+    Transform(({ value }: { value: unknown }) =>
+      typeof value === 'string' ? value.trim() : value,
+    )(target, key);
+  };
 }
