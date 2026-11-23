@@ -1,8 +1,23 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ObjectId } from 'mongodb';
+import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
+import { toDocumentResponse } from '../documents/dto/to-document-response.js';
+import { FolderDocumentsQueryDto } from './dto/folder-documents-query.dto.js';
 import { Folder } from './domain/folder.js';
 import { CreateFolderDto } from './dto/create-folder.dto.js';
 import {
+  FolderDocumentsResponseDto,
   FolderPageResponseDto,
   FolderResponseDto,
 } from './dto/folder-response.dto.js';
@@ -32,6 +47,48 @@ export class FoldersController {
       limit: query.limit,
       total: result.total,
     };
+  }
+  @Get(':id')
+  @ApiOkResponse({ type: FolderResponseDto })
+  async findById(@Param('id', ParseObjectIdPipe) id: ObjectId) {
+    return toResponse(await this.foldersService.findById(id));
+  }
+
+  @Get(':id/documents')
+  @ApiOkResponse({ type: FolderDocumentsResponseDto })
+  async findDocuments(
+    @Param('id', ParseObjectIdPipe) id: ObjectId,
+    @Query() query: FolderDocumentsQueryDto,
+  ) {
+    const { items, total } = await this.foldersService.findDocuments(id, query);
+    return {
+      items: items.map(({ _id, addedAt, document }) => ({
+        id: _id.toHexString(),
+        addedAt,
+        document: toDocumentResponse(document),
+      })),
+      page: query.page,
+      limit: 20,
+      total,
+    };
+  }
+
+  @Put(':id/documents/:documentId')
+  @HttpCode(204)
+  link(
+    @Param('id', ParseObjectIdPipe) id: ObjectId,
+    @Param('documentId', ParseObjectIdPipe) documentId: ObjectId,
+  ) {
+    return this.foldersService.linkDocument(id, documentId);
+  }
+
+  @Delete(':id/documents/:documentId')
+  @HttpCode(204)
+  unlink(
+    @Param('id', ParseObjectIdPipe) id: ObjectId,
+    @Param('documentId', ParseObjectIdPipe) documentId: ObjectId,
+  ) {
+    return this.foldersService.unlinkDocument(id, documentId);
   }
 }
 

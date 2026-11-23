@@ -64,6 +64,18 @@ try {
     ),
   );
 
+  indexNames.push(
+    await database
+      .collection('folder_documents')
+      .createIndex(
+        { folderId: 1, documentId: 1 },
+        { name: 'I09_folder_document_pair_unique', unique: true },
+      ),
+    await database
+      .collection('folder_documents')
+      .createIndex({ documentId: 1 }, { name: 'I10_folder_links_document' }),
+  );
+
   console.log(`Índices verificados: ${indexNames.join(', ')}`);
 } finally {
   await client.close();

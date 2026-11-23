@@ -4,6 +4,7 @@ import { FoldersRepository } from './folders.repository.js';
 import { FoldersService } from './folders.service.js';
 
 @Module({
+  exports: [FoldersRepository],
   controllers: [FoldersController],
   providers: [FoldersRepository, FoldersService],
 })
