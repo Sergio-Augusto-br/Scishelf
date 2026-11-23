@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
 } from 'class-validator';
 import { AuthorEntityType } from '../../authors/domain/author.js';
 
@@ -17,6 +18,7 @@ export class AuthorReferenceDto {
   @ApiProperty({ example: 'Ada Lovelace' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(500)
   name!: string;
 
   @ApiProperty({ enum: AuthorEntityType })

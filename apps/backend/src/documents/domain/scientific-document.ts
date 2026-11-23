@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { AuthorEntityType } from '../../authors/domain/author.js';
 
 export enum DocumentType {
   JournalArticle = 'journal_article',
@@ -18,6 +19,7 @@ export enum Degree {
 export interface AuthorSnapshot {
   authorId: ObjectId | null;
   nameSnapshot: string;
+  entityType?: AuthorEntityType;
 }
 
 export interface AdvisorMetadata {
@@ -52,6 +54,40 @@ export interface DocumentMetadata {
   variables?: string[];
 }
 
+export const documentMetadataKeys = [
+  'doi',
+  'keywords',
+  'journal',
+  'issn',
+  'volume',
+  'issue',
+  'pages',
+  'conference',
+  'proceedings',
+  'isbn',
+  'location',
+  'institution',
+  'program',
+  'degree',
+  'advisor',
+  'course',
+  'organization',
+  'reportNumber',
+  'version',
+  'laboratory',
+  'protocolDate',
+  'institutionalId',
+  'protocolId',
+  'equipment',
+  'variables',
+] as const satisfies readonly (keyof DocumentMetadata)[];
+
+export const catalogVisibility = {
+  validationStatus: 'approved',
+  visibility: 'public',
+  deletedAt: null,
+} as const;
+
 export interface ValidationIssue {
   code: string;
   field: string;
@@ -63,6 +99,7 @@ export interface DoiValidation {
   registryStatus: 'not_checked' | 'confirmed' | 'not_found' | 'unavailable';
   checkedAt?: Date;
   reviewedAt?: Date;
+  evidence?: string;
 }
 
 export interface ExtractionStatus {
@@ -70,11 +107,26 @@ export interface ExtractionStatus {
   referencesStatus: 'pending' | 'completed' | 'partial' | 'failed';
   processedAt?: Date;
   errorCode?: string;
+  metadataErrorCode?: string;
+  referencesErrorCode?: string;
+  source?: 'poppler';
+  suggestions?: {
+    title?: string;
+    authorNames?: string[];
+    year?: number;
+    metadata?: DocumentMetadata;
+  };
 }
 
 export interface ScientificDocument {
   _id: ObjectId;
   schemaVersion: 1;
+  revision?: number;
+  folderRevision?: number;
+  citationRevision?: number;
+  yearSource?: 'explicit' | 'protocol_date';
+  review?: { reviewedAt: Date; revision: number; evidence?: string };
+  wasApproved?: boolean;
   documentType: DocumentType;
   title?: string;
   authors: AuthorSnapshot[];
@@ -83,7 +135,17 @@ export interface ScientificDocument {
   normalizedDoi?: string;
   contentHash?: string;
   fileId?: ObjectId;
-  storageStatus: 'pending' | 'ready' | 'cleanup_pending' | 'removed';
+  storageStatus:
+    'pending' | 'ready' | 'unavailable' | 'cleanup_pending' | 'removed';
+  fileOperation?: {
+    correlationId: string;
+    startedAt: Date;
+    nextAttemptAt: Date;
+    attempts: number;
+    lastAttemptAt?: Date;
+    errorCode?: string;
+    manualReviewAt?: Date;
+  };
   cleanupError?: string;
   validationStatus: 'quarantine' | 'approved';
   visibility: 'restricted' | 'public' | 'removed';

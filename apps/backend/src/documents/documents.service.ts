@@ -8,12 +8,14 @@ import { ClientSession, ObjectId } from 'mongodb';
 import { AuthorsService } from '../authors/authors.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { BibliographicValidationService } from '../validation/bibliographic-validation.service.js';
+import { ApproveDocumentDto } from './dto/approve-document.dto.js';
 import { CreateDocumentDto } from './dto/create-document.dto.js';
 import { ListDocumentsQueryDto } from './dto/list-documents-query.dto.js';
 import { DocumentMetadataDto } from './dto/document-metadata.dto.js';
 import { UpdateDocumentMetadataDto } from './dto/update-document-metadata.dto.js';
 import {
   DocumentMetadata,
+  DocumentType,
   ScientificDocument,
 } from './domain/scientific-document.js';
 import {
@@ -61,7 +63,13 @@ export class DocumentsService {
     id: ObjectId,
     dto: UpdateDocumentMetadataDto,
   ): Promise<ScientificDocument> {
-    if (Object.keys(dto).length === 0) {
+    if (
+      dto.title === undefined &&
+      dto.year === undefined &&
+      dto.authors === undefined &&
+      !dto.clearMetadata?.length &&
+      !Object.keys(dto.metadata ?? {}).length
+    ) {
       throw new BadRequestException('Informe ao menos um campo para correção');
     }
 
@@ -74,6 +82,66 @@ export class DocumentsService {
     }
   }
 
+  async approve(
+    id: ObjectId,
+    dto: ApproveDocumentDto,
+  ): Promise<ScientificDocument> {
+    return this.databaseService.withTransaction(async (session) => {
+      const current = await this.documentsRepository.findByIdForReview(
+        id,
+        session,
+      );
+      if (!current) throw new NotFoundException('Documento não encontrado');
+      checkRevision(current, dto.revision);
+      const doiEvidence = dto.doiEvidence?.trim();
+      const validation = this.validationService.evaluate(current, {
+        doiEvidence,
+      });
+      if (
+        !(await this.authorsService.allResolved(current.authors, session)) &&
+        !validation.issues.some(({ code }) => code === 'MISSING_AUTHOR')
+      ) {
+        validation.issues.push({
+          code: 'UNRESOLVED_AUTHOR',
+          field: 'authors',
+          message: 'Escolha identidades cadastradas para todos os autores.',
+        });
+      }
+      if (validation.issues.length) {
+        throw new ConflictException({
+          message: validation.issues.map(({ message }) => message),
+          validationIssues: validation.issues,
+        });
+      }
+      const now = new Date();
+      const revision = dto.revision + 1;
+      const updated: ScientificDocument = {
+        ...current,
+        revision,
+        validationStatus: 'approved',
+        visibility: 'public',
+        validationIssues: [],
+        validatedAt: now,
+        updatedAt: now,
+        wasApproved: true,
+        review: {
+          revision,
+          reviewedAt: now,
+          ...(doiEvidence ? { evidence: doiEvidence } : {}),
+        },
+        doiValidation: {
+          ...current.doiValidation,
+          syntaxStatus: validation.syntaxStatus,
+          ...(validation.normalizedDoi && doiEvidence
+            ? { evidence: doiEvidence, reviewedAt: now }
+            : {}),
+        },
+      };
+      await this.documentsRepository.replace(updated, session);
+      return updated;
+    });
+  }
+
   private async createInTransaction(
     dto: CreateDocumentDto,
     session: ClientSession,
@@ -83,7 +151,7 @@ export class DocumentsService {
       session,
     );
     const metadata = normalizeMetadata(dto.metadata);
-    const year = deriveYear(dto.year, metadata);
+    const year = deriveYear(dto.documentType, dto.year, metadata);
     const title = normalizeOptionalText(dto.title);
     const validation = this.validationService.evaluate({
       documentType: dto.documentType,
@@ -96,6 +164,7 @@ export class DocumentsService {
     const document: ScientificDocument = {
       _id: new ObjectId(),
       schemaVersion: 1,
+      revision: 0,
       documentType: dto.documentType,
       authors,
       metadata,
@@ -115,7 +184,9 @@ export class DocumentsService {
         referencesStatus: 'pending',
       },
       ...(title ? { title } : {}),
-      ...(year ? { year } : {}),
+      ...(year
+        ? { year, yearSource: dto.year == null ? 'protocol_date' : 'explicit' }
+        : {}),
       ...(validation.normalizedDoi
         ? { normalizedDoi: validation.normalizedDoi }
         : {}),
@@ -137,17 +208,36 @@ export class DocumentsService {
       throw new NotFoundException('Documento não encontrado');
     }
 
+    checkRevision(current, dto.revision);
     const authors = dto.authors
       ? await this.authorsService.resolveReferences(dto.authors, session)
       : current.authors;
-    const metadata = dto.metadata
-      ? { ...current.metadata, ...normalizeMetadata(dto.metadata) }
-      : current.metadata;
+    const metadata = { ...current.metadata };
+    for (const key of dto.clearMetadata ?? []) {
+      if (dto.metadata?.[key] !== undefined) {
+        throw new BadRequestException(
+          `O campo ${key} foi informado para alteração e remoção`,
+        );
+      }
+      delete metadata[key];
+    }
+    Object.assign(metadata, normalizeMetadata(dto.metadata ?? {}));
     const title =
       dto.title === undefined
         ? current.title
         : normalizeOptionalText(dto.title);
-    const year = deriveYear(dto.year ?? current.year, metadata);
+    // Registros anteriores não distinguiam um ano explícito igual ao da data derivada.
+    const previousYearWasDerived =
+      current.yearSource === 'protocol_date' ||
+      (current.yearSource === undefined &&
+        current.year === current.metadata.protocolDate?.getUTCFullYear());
+    const explicitYear =
+      dto.year === undefined
+        ? previousYearWasDerived
+          ? undefined
+          : current.year
+        : dto.year;
+    const year = deriveYear(current.documentType, explicitYear, metadata);
     const validation = this.validationService.evaluate({
       documentType: current.documentType,
       title,
@@ -157,6 +247,9 @@ export class DocumentsService {
     });
     const updated: ScientificDocument = {
       ...current,
+      revision: (current.revision ?? 0) + 1,
+      wasApproved:
+        current.wasApproved || current.validationStatus === 'approved',
       authors,
       metadata,
       storageStatus: current.storageStatus,
@@ -172,10 +265,14 @@ export class DocumentsService {
     };
     delete updated.title;
     delete updated.year;
+    delete updated.yearSource;
     delete updated.normalizedDoi;
     delete updated.validatedAt;
     if (title) updated.title = title;
-    if (year) updated.year = year;
+    if (year) {
+      updated.year = year;
+      updated.yearSource = explicitYear == null ? 'protocol_date' : 'explicit';
+    }
     if (validation.normalizedDoi) {
       updated.normalizedDoi = validation.normalizedDoi;
     }
@@ -233,14 +330,33 @@ function cleanValue(value: unknown): unknown {
   return value;
 }
 
-function normalizeOptionalText(value: string | undefined): string | undefined {
+function normalizeOptionalText(
+  value: string | null | undefined,
+): string | undefined {
   const normalized = value?.trim();
   return normalized ? normalized : undefined;
 }
 
 function deriveYear(
-  suppliedYear: number | undefined,
+  type: DocumentType,
+  suppliedYear: number | null | undefined,
   metadata: DocumentMetadata,
 ): number | undefined {
-  return suppliedYear ?? metadata.protocolDate?.getUTCFullYear();
+  return (
+    suppliedYear ??
+    (type === DocumentType.ExperimentalProtocol
+      ? metadata.protocolDate?.getUTCFullYear()
+      : undefined)
+  );
+}
+
+function checkRevision(
+  current: ScientificDocument,
+  expected: number | undefined,
+): void {
+  if (expected !== undefined && expected !== (current.revision ?? 0)) {
+    throw new ConflictException(
+      'Os metadados mudaram. Atualize o registro antes de revisar.',
+    );
+  }
 }

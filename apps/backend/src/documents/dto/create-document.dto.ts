@@ -4,6 +4,8 @@ import {
   IsDefined,
   IsEnum,
   IsInt,
+  IsObject,
+  ArrayMaxSize,
   IsOptional,
   IsString,
   Max,
@@ -29,6 +31,8 @@ export class CreateDocumentDto {
 
   @ApiProperty({ type: [AuthorReferenceDto] })
   @IsArray()
+  @ArrayMaxSize(100)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => AuthorReferenceDto)
   authors!: AuthorReferenceDto[];
@@ -43,6 +47,7 @@ export class CreateDocumentDto {
 
   @ApiProperty({ type: DocumentMetadataDto })
   @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => DocumentMetadataDto)
   metadata!: DocumentMetadataDto;

@@ -2,7 +2,12 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsInt,
+  IsObject,
+  ArrayMaxSize,
   IsOptional,
+  IsIn,
+  ArrayUnique,
+  ValidateIf,
   IsString,
   Max,
   MaxLength,
@@ -11,6 +16,7 @@ import {
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AuthorReferenceDto } from './author-reference.dto.js';
+import { documentMetadataKeys } from '../domain/scientific-document.js';
 import { DocumentMetadataDto } from './document-metadata.dto.js';
 
 export class UpdateDocumentMetadataDto {
@@ -18,11 +24,13 @@ export class UpdateDocumentMetadataDto {
   @IsOptional()
   @IsString()
   @MaxLength(1_000)
-  title?: string;
+  title?: string | null;
 
   @ApiPropertyOptional({ type: [AuthorReferenceDto] })
-  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== undefined)
   @IsArray()
+  @ArrayMaxSize(100)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => AuthorReferenceDto)
   authors?: AuthorReferenceDto[];
@@ -33,11 +41,24 @@ export class UpdateDocumentMetadataDto {
   @IsInt()
   @Min(1000)
   @Max(9999)
-  year?: number;
+  year?: number | null;
 
   @ApiPropertyOptional({ type: DocumentMetadataDto })
-  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsObject()
   @ValidateNested()
   @Type(() => DocumentMetadataDto)
   metadata?: DocumentMetadataDto;
+  @ApiPropertyOptional({ enum: documentMetadataKeys, isArray: true })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(documentMetadataKeys, { each: true })
+  clearMetadata?: (typeof documentMetadataKeys)[number][];
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  revision?: number;
 }

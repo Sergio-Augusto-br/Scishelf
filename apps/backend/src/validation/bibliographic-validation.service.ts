@@ -14,7 +14,10 @@ export interface BibliographicValidationResult {
 
 @Injectable()
 export class BibliographicValidationService {
-  evaluate(draft: BibliographicDraft): BibliographicValidationResult {
+  evaluate(
+    draft: BibliographicDraft,
+    review?: { doiEvidence?: string },
+  ): BibliographicValidationResult {
     const issues: ValidationIssue[] = [];
 
     if (!draft.title?.trim()) {
@@ -36,15 +39,17 @@ export class BibliographicValidationService {
     }
 
     this.validateTypeSpecificFields(draft, issues);
-    const doiResult = this.validateDoi(draft, issues);
+    const doiResult = this.validateDoi(draft, issues, review?.doiEvidence);
 
-    issues.push(
-      issue(
-        'RESEARCHER_REVIEW_REQUIRED',
-        'validationStatus',
-        'A aprovação exige revisão explícita do Pesquisador.',
-      ),
-    );
+    if (!review) {
+      issues.push(
+        issue(
+          'RESEARCHER_REVIEW_REQUIRED',
+          'validationStatus',
+          'A aprovação exige revisão explícita do Pesquisador.',
+        ),
+      );
+    }
 
     return { issues, ...doiResult };
   }
@@ -52,6 +57,7 @@ export class BibliographicValidationService {
   private validateDoi(
     draft: BibliographicDraft,
     issues: ValidationIssue[],
+    doiEvidence?: string,
   ): Pick<BibliographicValidationResult, 'normalizedDoi' | 'syntaxStatus'> {
     const suppliedDoi = draft.metadata.doi;
     const article =
@@ -79,7 +85,7 @@ export class BibliographicValidationService {
       return { syntaxStatus: 'invalid' };
     }
 
-    if (article) {
+    if (article && !doiEvidence) {
       issues.push(
         issue(
           'DOI_EVIDENCE_REQUIRED',

@@ -1,5 +1,6 @@
 import {
   Body,
+  HttpCode,
   Controller,
   Get,
   Param,
@@ -15,6 +16,7 @@ import {
 } from '@nestjs/swagger';
 import { ObjectId } from 'mongodb';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
+import { ApproveDocumentDto } from './dto/approve-document.dto.js';
 import { CreateDocumentDto } from './dto/create-document.dto.js';
 import {
   CreateDocumentResponseDto,
@@ -23,7 +25,7 @@ import {
 } from './dto/document-response.dto.js';
 import { ListDocumentsQueryDto } from './dto/list-documents-query.dto.js';
 import { UpdateDocumentMetadataDto } from './dto/update-document-metadata.dto.js';
-import { ScientificDocument } from './domain/scientific-document.js';
+import { toDocumentResponse } from './dto/to-document-response.js';
 import { DocumentPage } from './documents.repository.js';
 import { DocumentsService } from './documents.service.js';
 
@@ -79,6 +81,19 @@ export class DocumentsController {
     return toDocumentResponse(await this.documentsService.findById(id));
   }
 
+  @Post(':id/approval')
+  @HttpCode(200)
+  @ApiOkResponse({ type: DocumentResponseDto })
+  @ApiConflictResponse({
+    description: 'Revisão desatualizada ou critérios de aprovação pendentes.',
+  })
+  async approve(
+    @Param('id', ParseObjectIdPipe) id: ObjectId,
+    @Body() dto: ApproveDocumentDto,
+  ) {
+    return toDocumentResponse(await this.documentsService.approve(id, dto));
+  }
+
   @Patch(':id/metadata')
   @ApiOkResponse({ type: DocumentResponseDto })
   async updateMetadata(
@@ -97,18 +112,5 @@ function toPageResponse(page: DocumentPage, query: ListDocumentsQueryDto) {
     page: query.page,
     limit: query.limit,
     total: page.total,
-  };
-}
-
-function toDocumentResponse(document: ScientificDocument) {
-  const { _id, authors, fileId, ...fields } = document;
-  return {
-    id: _id.toHexString(),
-    ...fields,
-    authors: authors.map((author) => ({
-      ...author,
-      authorId: author.authorId?.toHexString() ?? null,
-    })),
-    ...(fileId ? { fileId: fileId.toHexString() } : {}),
   };
 }
