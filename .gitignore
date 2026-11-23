@@ -41,6 +41,8 @@ service_account*.json
 # Local documentation
 /docs/
 /AV2_BDII_Overleaf_ABNT__4_.pdf
+/funcionalidades-e-integracoes-restantes.md
+/avaliacao-av2.md
 
 # Local documents, database exports and backups; Docker volumes stay outside Git
 /data/
