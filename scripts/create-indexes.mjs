@@ -66,6 +66,38 @@ try {
 
   indexNames.push(
     await database
+      .collection('citations')
+      .createIndex(
+        { citedDocumentId: 1, _id: 1 },
+        { name: 'I01_citations_target' },
+      ),
+    await database
+      .collection('citations')
+      .createIndex(
+        { citingDocumentId: 1, _id: -1 },
+        { name: 'I02_citations_source' },
+      ),
+    await database.collection('citations').createIndex(
+      { citingDocumentId: 1, citedDocumentId: 1 },
+      {
+        name: 'I03_citations_document_pair_unique',
+        unique: true,
+        partialFilterExpression: { citedDocumentId: { $type: 'objectId' } },
+      },
+    ),
+    await database
+      .collection('citation_candidates')
+      .createIndex(
+        { citingDocumentId: 1, status: 1, _id: -1 },
+        { name: 'I05_candidates_document_status' },
+      ),
+    await database
+      .collection('citation_candidates')
+      .createIndex(
+        { citingDocumentId: 1, _id: -1 },
+        { name: 'candidates_document_history' },
+      ),
+    await database
       .collection('folder_documents')
       .createIndex(
         { folderId: 1, documentId: 1 },
