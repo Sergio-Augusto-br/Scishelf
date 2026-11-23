@@ -20,7 +20,7 @@ scishelf/
 └── package-lock.json
 ```
 
-`scripts/` contém a criação idempotente dos índices implementados. `packages/shared/` e `infra/` serão criados somente quando houver conteúdo real para esses diretórios. Os módulos ainda planejados estão registrados em [docs/planned-modules.md](docs/planned-modules.md), e as funcionalidades futuras, com dependências e requisitos vinculados, estão em [docs/backlog.md](docs/backlog.md).
+`scripts/` contém a criação idempotente de índices e o ensaio local de Q01–Q05. O monólito mantém as responsabilidades de Documents, MetadataExtraction, Validation, Citations, Authors, Folders, Search e Storage.
 
 A pasta `docs/` e o PDF `AV2_BDII_Overleaf_ABNT__4_.pdf` são locais e estão no `.gitignore`, por solicitação do responsável pelo projeto. Eles não acompanham clones do GitHub; as referências a esses documentos neste README só funcionam quando estão disponíveis na máquina. Solicite os registros ao responsável quando necessário. As instruções de instalação e as origens das skills estão descritas neste README.
 
@@ -30,6 +30,7 @@ A pasta `docs/` e o PDF `AV2_BDII_Overleaf_ABNT__4_.pdf` são locais e estão no
 - Node.js 22.23.2, registrado em `.nvmrc`; a faixa suportada é Node 22 a partir de 22.12.
 - npm 12.2.2. O projeto usa essa versão por `npx`, sem exigir instalação global.
 - Docker 29 ou compatível, com Docker Compose e o daemon em execução.
+- Poppler disponível no PATH da API para validar e processar PDFs. Em Debian ou Ubuntu, os comandos `pdfinfo` e `pdftotext` vêm no pacote `poppler-utils`.
 
 Versões principais efetivamente resolvidas: React 19.3.1, Vite 8.3.7, NestJS 12.4.2, MongoDB Server 8.0.34, driver MongoDB 7.8.0, TypeScript 6.0.3, ESLint 10.14.0, Prettier 3.9.10 e Vitest 4.1.12. O `package-lock.json` é a fonte completa e reproduzível das dependências JavaScript.
 
@@ -67,7 +68,9 @@ O Compose gera uma chave interna em volume próprio, cria o usuário local e con
 
 O replica set possui um único membro. Ele permite testar transações multidocumento, mas não fornece alta disponibilidade.
 
-O comando `npm run db:indexes` pode ser repetido com segurança. Nesta etapa ele mantém I04, I06, I07, I08 e I13: autoria, DOI único global, catálogo, texto bibliográfico e nome canônico de autor.
+Execute `npm run db:indexes` em bancos novos e após atualizar uma instalação existente. O script mantém I01–I13 e os índices de consulta da fila de citações e reconciliação de arquivos.
+
+A imagem padrão é `mongo:8.0.34`. Em Ubuntu 26.04 com o kernel `7.0.0-*-generic`, essa versão pode encerrar durante a inicialização. Para um ambiente novo e isolado, use outra porta em `.env` e inicie com `MONGODB_IMAGE=mongo:8.2.7 docker compose -p scishelf82 up -d --wait`. O nome de projeto cria volumes separados. Use o mesmo nome ao parar a instância. [Registro do MongoDB sobre a incompatibilidade](https://jira.mongodb.org/browse/SERVER-136848)
 
 ## Desenvolvimento por outros integrantes
 
@@ -126,7 +129,7 @@ O endereço `localhost` aponta sempre para a própria máquina. Compartilhar a s
 - Após atualizar a branch, execute novamente `npx --yes npm@12.2.2 ci` quando o lockfile mudar e `npm run db:indexes` quando houver alterações nos índices.
 - Execute os comandos da seção **Verificação** antes de abrir o pull request. O CI usa valores de teste e substituições de banco; não exige a senha de desenvolvimento nem comprova integração com MongoDB real.
 - Versione o código, `package-lock.json`, `.env.example`, Compose, testes, README e skills do projeto. A pasta `docs/` permanece local. Mantenha os valores de exemplo sem segredos reais. Variáveis `VITE_*` são expostas ao navegador; não as utilize para senhas ou tokens privados.
-- Acompanhe as funcionalidades ainda pendentes em [docs/backlog.md](docs/backlog.md) e os ajustes técnicos registrados em [docs/revisao-conformidade-2026-11-16.md](docs/revisao-conformidade-2026-11-16.md). A base executável ainda requer essas correções de conformidade.
+- Consulte os contratos implementados abaixo e a seção de verificação para reproduzir os testes.
 - `docker compose down` preserva os dados. O parâmetro `--volumes` remove o banco e a chave local; use-o somente quando a intenção for apagar esses dados.
 
 ### Conferência antes de enviar ao GitHub
@@ -163,56 +166,61 @@ Recursos locais:
 
 O frontend consulta o health check real e apresenta carregamento, sucesso ou erro. A API falha durante a inicialização se não puder estabelecer a conexão inicial com o banco.
 
-A navegação da SPA usa fragmentos de URL:
+A navegação da SPA usa fragmentos de URL.
 
-- `#catalog`: mostra repositórios (pastas) no quadro central, com criação por nome e descrição;
-- `#new`: cadastro manual com campos comuns e específicos por tipo;
-- `#documents/:id`: detalhes e pendências calculadas pela API.
+| Tela             | Função                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `#catalog`       | Cria e lista repositórios. Alterna entre repositórios, catálogo aprovado e quarentena. |
+| `#new`           | Cadastra um dos sete tipos, com múltiplos autores e PDF opcional.                      |
+| `#folders/:id`   | Consulta o conteúdo, aplica filtros de ano e tipo e gerencia associações.              |
+| `#documents/:id` | Mostra pendências, arquivo, extração, revisão, aprovação, citações e exclusão global.  |
+| `#history/:id`   | Consulta os dados preservados e o estado da limpeza do arquivo após exclusão.          |
+| `#networks`      | Consulta citações em até três saltos e coautorias a partir da identidade selecionada.  |
 
-O seletor **Filtro de busca** alterna entre repositórios, documentos aprovados e quarentena. A opção de quarentena está disponível nesse filtro, sem item próprio no menu. A busca de repositórios consulta nome e descrição; a de documentos usa título e palavras-chave pelo índice textual I08. As listagens possuem paginação de 20 itens. O filtro de aprovados continua excluindo registros restritos e removidos no backend.
-
-O botão **Criar repositório**, no quadro central do catálogo, salva a pasta na coleção `folders`. A criação e a listagem estão implementadas; vincular documentos às pastas, consultar seu conteúdo e gerenciar associações N:N continuam no backlog.
-
-O formulário faz verificações imediatas para orientar o preenchimento, mas a API permanece como autoridade de validação. O resultado do cadastro mostra o identificador, o estado e todas as pendências devolvidas pelo backend. Falhas HTTP e de rede são apresentadas na própria tela com opção de tentar novamente nas consultas.
+A área de filtros bibliográficos combina texto, tipo, DOI, ano, autoria cadastrada e metadados. A seleção de autoria apresenta identidades homônimas separadas. A área de filtros também permite entrar na quarentena para revisão.
 
 ### Interface com daisyUI
 
-O frontend usa daisyUI 5.8.2 e Tailwind CSS 4.3.5, integrados ao Vite pelo plugin `@tailwindcss/vite`. As dependências ficam no workspace do frontend e são instaladas pelo `npm ci` da raiz; não há configuração manual adicional nem dependência de CDN. A interface usa o tema claro padrão (`light`), configurado em `apps/frontend/src/index.css`, com superfícies claras e botões neutros. A busca de classes fica limitada a `src/` para não incorporar exemplos das skills ao CSS da aplicação.
+A SPA integra daisyUI e Tailwind ao Vite e oferece os componentes e estilos pelo build local. Os grafos usam Canvas e apresentam os mesmos nós, relações e distâncias em listas acessíveis.
 
-Navegação, cartões de repositório/documento, campos, botões, avisos e indicadores de carregamento usam componentes daisyUI. O layout adapta os filtros e formulários para telas pequenas, mantém rótulos e foco visível e respeita preferência por movimento reduzido. As decisões e a releitura dos requisitos estão em [docs/implementation-decisions.md](docs/implementation-decisions.md).
+## API
 
-## API de documentos
+O Swagger fica em `/api/docs`. As rotas da tabela usam o prefixo `/api/v1`.
 
-O cadastro manual inicial é uma etapa técnica intermediária. Ele não representa upload, extração de PDF nem conclusão de RF04/RF05.
+| Método e rota                               | Comportamento                                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `POST /documents`                           | Cadastra um rascunho e devolve ID e pendências.                                                                          |
+| `GET /documents/:id`                        | Recupera um registro ativo no contexto de revisão.                                                                       |
+| `PATCH /documents/:id/metadata`             | Corrige dados, recalcula pendências e exige nova revisão.                                                                |
+| `POST /documents/:id/approval`              | Aprova a revisão especificada quando os critérios do tipo são atendidos.                                                 |
+| `POST /documents/:id/file`                  | Anexa um PDF multipart no campo `file`.                                                                                  |
+| `GET /documents/:id/file`                   | Transmite o PDF vinculado; `?download=1` envia como anexo.                                                               |
+| `POST /documents/:id/extraction`            | Reprocessa as etapas de extração com falha.                                                                              |
+| `DELETE /documents/:id`                     | Exclui logicamente o registro e retira seus vínculos com pastas.                                                         |
+| `GET /documents/:id/history`                | Consulta o registro excluído, o arquivo e o estado da recuperação.                                                       |
+| `POST /documents/:id/file/recovery`         | Reagenda uma operação de arquivo marcada para intervenção manual.                                                        |
+| `GET /search/documents`                     | Pesquisa registros `approved/public` com `deletedAt=null`.                                                               |
+| `GET /documents/quarantine`                 | Pesquisa a fila separada de registros `quarantine/restricted`.                                                           |
+| `GET /authors?name=…&page=1`                | Pesquisa o nome canônico e retorna as identidades correspondentes.                                                       |
+| `POST /folders`, `GET /folders`             | Cria pastas e lista por nome ou descrição.                                                                               |
+| `GET /folders/:id/documents`                | Lista vínculos em páginas de 20 itens, do mais recente para o mais antigo. Aceita `documentType`, `fromYear` e `toYear`. |
+| `PUT /folders/:id/documents/:documentId`    | Cria a associação de forma idempotente.                                                                                  |
+| `DELETE /folders/:id/documents/:documentId` | Retira a associação.                                                                                                     |
+| `GET /search/documents/:id/cited-by`        | Q01, consulta obras que citam o documento.                                                                               |
+| `GET /search/authors/:id/cited-by?depth=1`  | Q02, expande as citações aos trabalhos do autor em um a três saltos.                                                     |
+| `GET /search/authors/:id/coauthors`         | Q03, consulta coautorias e as respectivas obras em conjunto.                                                             |
 
-| Método  | Rota                             | Comportamento                                                               |
-| ------- | -------------------------------- | --------------------------------------------------------------------------- |
-| `POST`  | `/api/v1/documents`              | Cadastra metadados em `quarantine/restricted` e devolve pendências.         |
-| `GET`   | `/api/v1/documents`              | Catálogo paginado; exige `approved/public/deletedAt=null` no backend.       |
-| `GET`   | `/api/v1/documents/quarantine`   | Fila paginada e separada para revisão do Pesquisador.                       |
-| `GET`   | `/api/v1/documents/:id`          | Recupera registro ativo no contexto de revisão.                             |
-| `PATCH` | `/api/v1/documents/:id/metadata` | Corrige título, autores, ano ou metadata e retorna à quarentena revalidada. |
+**Metadados e aprovação.** O PATCH faz mescla superficial de `metadata`. Use `clearMetadata` com os nomes dos campos a remover e `null` para limpar o título ou o ano explícito. Em protocolos, o ano explícito prevalece. Quando ausente, o ano vem da data do protocolo. Registros anteriores sem origem do ano são considerados derivados quando os dois valores coincidem. A aprovação recebe `revision` e `reviewed: true`. Para artigos, `doiEvidence` registra a fonte consultada pelo Pesquisador e a evidência de correspondência do DOI à obra. A revisão registra essa evidência separadamente do resultado de serviços externos. A busca rejeita parâmetros fora do contrato.
 
-Os parâmetros `page` e `limit` usam padrões `1` e `20`; o limite máximo é `100`. `documentType` é um filtro opcional.
+**Pesquisa.** Q05 pagina de 20 em 20 e ordena por relevância textual ou por ano decrescente, com ID como desempate. Aceita `q`, `doi`, `documentType`, `year`, `authorId`, `journal`, `conference`, `institution`, `program`, `course`, `organization`, `reportNumber` e `version`. Q01 e Q02 aceitam `historical=true` para incluir obras previamente aprovadas no contexto histórico. As obras históricas encontradas durante a expansão são terminais. Q02 devolve uma resposta limitada a 1.000 documentos, prazo de 5 s e orçamentos de 50.000 arestas no total, 20.000 por nível e 2.000 por documento. Quando há truncamento, a API informa o motivo e a última profundidade concluída.
 
-O parâmetro opcional `q` pesquisa título e palavras-chave nas duas rotas de listagem de documentos, mantendo os respectivos filtros de visibilidade. Essa busca inicial não representa a implementação completa de Q05.
+**Citações.** As rotas partem de `/documents/:id/citations`. O GET lista candidatos e referências confirmadas. O POST em `/candidates` cria uma referência manual e o PATCH em `/candidates/:candidateId` corrige um candidato pendente. Use POST em `/candidates/:candidateId/confirmation` ou `/rejection` para registrar a decisão, com `reviewed: true` e, para conferir a versão revisada, `updatedAt`. Depois, o GET em `/:citationId/suggestions` sugere destinos por DOI ou título, e o PATCH em `/:citationId/destination` registra o `documentId` escolhido e a `evidence`. Referências externas conservam o snapshot com destino nulo. Um segundo vínculo resolvido para o mesmo par recebe 409 e preserva a referência pendente de resolução.
 
-### API de repositórios
+**PDF e recuperação.** O limite multipart é 25 MiB por arquivo. A API valida a estrutura com `pdfinfo`, grava no GridFS por stream e calcula SHA-256. O identificador do arquivo é reservado no documento antes da gravação. Isso permite localizar e limpar inclusive os chunks de um envio interrompido. A extração local usa Poppler, reconhece um subconjunto de campos rotulados conforme o tipo e registra referências como candidatas. PDFs sem camada textual mantêm um estado que pode ser tratado manualmente. A associação de dados extraídos e a aprovação dependem da revisão do Pesquisador.
 
-- `POST /api/v1/folders`: cria uma pasta com `title` obrigatório e `description` opcional; devolve ID e datas.
-- `GET /api/v1/folders?page=1&limit=20&q=termo`: lista pastas e pesquisa trechos do nome ou da descrição.
+A rotina de reconciliação roda a cada 15 segundos e registra tentativas, código da ocorrência e identificador de correlação. Ela recupera envios completos pendentes de confirmação, libera reenvio após limpar gravações incompletas, retoma a extração e limpa PDFs removidos quando nenhum documento ativo depende deles. Após três falhas de recuperação ou cinco minutos desde o início da operação, o caso é sinalizado para intervenção. Use o endpoint de histórico ou de detalhes para consultar o estado e reagende a operação após corrigir a causa.
 
-Os nomes não são únicos: pastas com o mesmo nome continuam tendo identidades distintas, conforme a AV2. Nenhum PDF ou documento é duplicado ao criar uma pasta.
-
-Não existe endpoint de aprovação nesta etapa. Mesmo registros bibliograficamente completos recebem `RESEARCHER_REVIEW_REQUIRED`. Artigos também exigem confirmação do DOI e evidência bibliográfica antes de uma futura aprovação.
-
-Ao terminar:
-
-```bash
-docker compose down
-```
-
-Esse comando preserva os volumes. Para reiniciar sem dados locais, use deliberadamente `docker compose down --volumes`.
+Para parar o ambiente sem apagar seus volumes, execute `docker compose down`.
 
 ## Verificação
 
@@ -225,13 +233,17 @@ npm run build
 npm run format:check
 ```
 
-Os mesmos comandos são executados por `.github/workflows/ci.yml` em pushes e pull requests.
+O CI executa essas verificações. Para incluir as provas de transações e GridFS, informe a URI de um replica set de teste. A suíte cria e remove um banco isolado com nome aleatório e usa Poppler para validar a amostra.
 
-Para a verificação manual do fluxo vertical, cadastre um artigo sem DOI e um TCC completo sem DOI. O primeiro deve receber `MISSING_DOI`; o segundo não deve receber essa pendência. Ambos permanecem na quarentena enquanto não existir o fluxo futuro de aprovação e nenhum deles aparece no catálogo principal.
+```bash
+SCISHELF_INTEGRATION_MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' npm run test:e2e
+```
+
+O ensaio de carga é executado após o build com a mesma variável de ambiente e `node scripts/evaluate-av2.mjs`. O script imprime a metodologia e os resultados da execução em JSON.
 
 ## Variáveis de ambiente
 
-O arquivo `.env.example` documenta as variáveis necessárias:
+O arquivo `.env.example` documenta a configuração do ambiente local.
 
 | Variável                | Uso                                                            |
 | ----------------------- | -------------------------------------------------------------- |
@@ -239,6 +251,7 @@ O arquivo `.env.example` documenta as variáveis necessárias:
 | `MONGODB_ROOT_PASSWORD` | Senha local fornecida ao contêiner; deve permanecer em `.env`. |
 | `MONGODB_DATABASE`      | Banco da aplicação.                                            |
 | `MONGODB_PORT`          | Porta local publicada pelo Compose.                            |
+| `MONGODB_IMAGE`         | Imagem opcional do Compose; o padrão é `mongo:8.0.34`.         |
 | `MONGODB_URI`           | URI usada pelo único `MongoClient` da API.                     |
 | `PORT`                  | Porta HTTP da API.                                             |
 | `CORS_ORIGIN`           | Origens locais permitidas, separadas por vírgula.              |

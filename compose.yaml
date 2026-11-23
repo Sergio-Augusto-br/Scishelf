@@ -2,7 +2,7 @@ name: scishelf
 
 services:
   mongo-keyfile-init:
-    image: mongo:8.0.34
+    image: ${MONGODB_IMAGE:-mongo:8.0.34}
     entrypoint: ['/bin/bash', '-c']
     command:
       - |
@@ -17,7 +17,7 @@ services:
     restart: 'no'
 
   mongo:
-    image: mongo:8.0.34
+    image: ${MONGODB_IMAGE:-mongo:8.0.34}
     command:
       - mongod
       - --replSet
@@ -51,7 +51,7 @@ services:
       - mongo_keyfile:/etc/mongo-keyfile:ro
 
   mongo-rs-init:
-    image: mongo:8.0.34
+    image: ${MONGODB_IMAGE:-mongo:8.0.34}
     entrypoint: ['/bin/bash', '-c']
     command:
       - |
