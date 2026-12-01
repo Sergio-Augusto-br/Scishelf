@@ -5,11 +5,9 @@ import { CatalogPage, type CatalogFilters } from './pages/CatalogPage';
 import { DocumentDetailsPage } from './pages/DocumentDetailsPage';
 import { RepositoryDetailsPage } from './pages/RepositoryDetailsPage';
 import { NetworksPage } from './pages/NetworksPage';
-import { NewDocumentPage } from './pages/NewDocumentPage';
 
 type Route =
   | { name: 'catalog' }
-  | { name: 'new' }
   | { name: 'document'; id: string; historical?: boolean }
   | { name: 'folder'; id: string }
   | { name: 'networks'; id?: string };
@@ -67,15 +65,6 @@ function App() {
               </li>
               <li>
                 <a
-                  aria-current={route.name === 'new' ? 'page' : undefined}
-                  className={route.name === 'new' ? 'menu-active' : undefined}
-                  href="#new"
-                >
-                  Novo documento
-                </a>
-              </li>
-              <li>
-                <a
                   href="#networks"
                   aria-current={route.name === 'networks' ? 'page' : undefined}
                   className={
@@ -98,7 +87,6 @@ function App() {
         {route.name === 'catalog' && (
           <CatalogPage filters={catalogFilters} onChange={setCatalogFilters} />
         )}
-        {route.name === 'new' && <NewDocumentPage />}
         {route.name === 'document' && (
           <DocumentDetailsPage
             id={route.id}
@@ -122,7 +110,6 @@ function App() {
 
 function readRoute(): Route {
   const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash === 'new') return { name: 'new' };
   const [resource, id] = hash.split('/');
   if (resource === 'networks') return { name: 'networks', id };
   if (resource === 'documents' && id) return { name: 'document', id };

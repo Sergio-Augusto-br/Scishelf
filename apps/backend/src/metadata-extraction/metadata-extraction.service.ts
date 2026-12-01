@@ -200,7 +200,11 @@ function runPoppler(
       {
         timeout: 15_000,
         maxBuffer: 4 * 1024 * 1024,
-        env: { PATH: process.env.PATH, LC_ALL: 'C.UTF-8' },
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          LC_ALL: 'C.UTF-8',
+        },
       },
       (error, stdout) => {
         if (error)

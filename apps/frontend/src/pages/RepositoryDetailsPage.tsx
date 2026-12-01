@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { fieldText } from '../form';
 import { documentTypeLabels } from '../api/documents';
 import {
@@ -10,6 +10,8 @@ import {
 } from '../api/folders';
 import { DocumentCard } from '../components/DocumentCard';
 import { DocumentPicker } from '../components/DocumentPicker';
+import { RepositoryPdfUpload } from '../components/RepositoryPdfUpload';
+import { DeleteRepositoryButton } from '../components/DeleteRepositoryButton';
 
 type FolderFilters = {
   page: number;
@@ -27,6 +29,9 @@ export function RepositoryDetailsPage({ id }: { id: string }) {
   const [selection, setSelection] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [addMode, setAddMode] = useState('upload');
+  const addModeId = useId();
+  const refreshContents = useCallback(() => setRefresh((key) => key + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,7 +105,12 @@ export function RepositoryDetailsPage({ id }: { id: string }) {
       <a className="link justify-self-start" href="#catalog">
         ← Catálogo
       </a>
-      <h2 className="text-2xl font-bold">{folder?.title ?? 'Repositório'}</h2>
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-2xl font-bold">{folder?.title ?? 'Repositório'}</h2>
+        {folder && (
+          <DeleteRepositoryButton repository={folder} disabled={busy} />
+        )}
+      </div>
       {folder?.description && <p>{folder.description}</p>}
       {folder && (
         <>
@@ -109,15 +119,61 @@ export function RepositoryDetailsPage({ id }: { id: string }) {
             disabled={busy}
           >
             <legend className="fieldset-legend">Adicionar documento</legend>
-            <DocumentPicker selected={selection} onSelect={setSelection} />
-            <button
-              type="button"
-              className="btn justify-self-start"
-              disabled={!selection}
-              onClick={() => void link(selection, true)}
+            <div
+              className="tabs tabs-border mb-3"
+              role="tablist"
+              aria-label="Como adicionar documento"
             >
-              Adicionar ao repositório
-            </button>
+              <input
+                type="radio"
+                className="tab"
+                name={addModeId}
+                role="tab"
+                id={`${addModeId}-upload`}
+                aria-label="Enviar PDF"
+                aria-controls={`${addModeId}-upload-panel`}
+                aria-selected={addMode === 'upload'}
+                checked={addMode === 'upload'}
+                onChange={() => setAddMode('upload')}
+              />
+              <input
+                type="radio"
+                className="tab"
+                name={addModeId}
+                role="tab"
+                id={`${addModeId}-search`}
+                aria-label="Buscar documento existente"
+                aria-controls={`${addModeId}-search-panel`}
+                aria-selected={addMode === 'search'}
+                checked={addMode === 'search'}
+                onChange={() => setAddMode('search')}
+              />
+            </div>
+            <div
+              role="tabpanel"
+              id={`${addModeId}-upload-panel`}
+              aria-labelledby={`${addModeId}-upload`}
+              hidden={addMode !== 'upload'}
+            >
+              <RepositoryPdfUpload folderId={id} onAdded={refreshContents} />
+            </div>
+            <div
+              className="grid gap-2"
+              role="tabpanel"
+              id={`${addModeId}-search-panel`}
+              aria-labelledby={`${addModeId}-search`}
+              hidden={addMode !== 'search'}
+            >
+              <DocumentPicker selected={selection} onSelect={setSelection} />
+              <button
+                type="button"
+                className="btn justify-self-start"
+                disabled={!selection}
+                onClick={() => void link(selection, true)}
+              >
+                Adicionar ao repositório
+              </button>
+            </div>
           </fieldset>
           <form
             className="grid gap-3 sm:grid-cols-4 sm:items-end"

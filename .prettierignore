@@ -4,7 +4,14 @@ coverage
 package-lock.json
 *.pdf
 SciShelf_PROMPT_CODEX_BASE.md
-docs/external-skills-review.md
+# Local documentation, uploaded documents and database artifacts
+/docs/
+/uploads/
+/backups/
+/data/
+/storage/
+/dump/
+/dumps/
 .agents/skills/mongodb-schema-design
 .agents/skills/mongodb-query-optimizer
 .agents/skills/react-best-practices

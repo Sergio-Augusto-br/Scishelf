@@ -6,6 +6,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { NestFactory } from '@nestjs/core';
 
 const uri = process.env.SCISHELF_INTEGRATION_MONGODB_URI;
+const preserveDatabase = process.env.SCISHELF_KEEP_EVALUATION_DATABASE === '1';
 if (!uri)
   throw new Error(
     'Informe SCISHELF_INTEGRATION_MONGODB_URI com um replica set de teste.',
@@ -99,6 +100,8 @@ try {
           node: process.version,
         },
         dataset: {
+          databaseName,
+          preserved: preserveDatabase,
           ...populations,
           folderLinks: 5000,
           dataBytes: stats.dataSize,
@@ -140,7 +143,8 @@ try {
 } finally {
   await app?.close();
   try {
-    await client.db(databaseName).dropDatabase();
+    if (!preserveDatabase) await client.db(databaseName).dropDatabase();
+    else console.error(`Banco de avaliação preservado: ${databaseName}`);
   } finally {
     await client.close();
   }

@@ -94,3 +94,6 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+# Cache dos scripts opcionais de auditoria em Python
+__pycache__/
+*.py[cod]

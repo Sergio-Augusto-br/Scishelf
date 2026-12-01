@@ -40,6 +40,12 @@ export function createRepository(payload: {
   });
 }
 
+export function deleteRepository(id: string): Promise<null> {
+  return requestJson<null>(`/folders/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export interface FolderContents {
   items: Array<{ id: string; addedAt: string; document: ScientificDocument }>;
   page: number;

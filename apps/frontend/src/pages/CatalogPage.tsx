@@ -90,9 +90,6 @@ export function CatalogPage({ filters, onChange }: CatalogPageProps) {
             Organize seu acervo científico em repositórios.
           </p>
         </div>
-        <a className="btn" href="#new">
-          Cadastrar documento
-        </a>
       </div>
 
       <form

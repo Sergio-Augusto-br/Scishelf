@@ -171,13 +171,36 @@ A navegação da SPA usa fragmentos de URL.
 | Tela             | Função                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------- |
 | `#catalog`       | Cria e lista repositórios. Alterna entre repositórios, catálogo aprovado e quarentena. |
-| `#new`           | Cadastra um dos sete tipos, com múltiplos autores e PDF opcional.                      |
-| `#folders/:id`   | Consulta o conteúdo, aplica filtros de ano e tipo e gerencia associações.              |
+| `#folders/:id`   | Recebe PDFs por seleção ou arraste, permite revisar sugestões e gerencia o conteúdo.   |
 | `#documents/:id` | Mostra pendências, arquivo, extração, revisão, aprovação, citações e exclusão global.  |
 | `#history/:id`   | Consulta os dados preservados e o estado da limpeza do arquivo após exclusão.          |
 | `#networks`      | Consulta citações em até três saltos e coautorias a partir da identidade selecionada.  |
 
 A área de filtros bibliográficos combina texto, tipo, DOI, ano, autoria cadastrada e metadados. A seleção de autoria apresenta identidades homônimas separadas. A área de filtros também permite entrar na quarentena para revisão.
+
+O cadastro de documentos pela interface é feito dentro de um repositório. Os antigos atalhos **Novo documento** e **Cadastrar documento** foram removidos; acessar `#new` exibe o catálogo.
+
+### Adicionar um PDF dentro de um repositório
+
+1. Abra o repositório no catálogo. Em **Adicionar documento → Enviar PDF**, escolha o tipo documental.
+2. Arraste um PDF para a área indicada ou clique em **Procurar PDF**. É permitido um arquivo de até 25 MiB por envio.
+3. Clique em **Enviar PDF**. O sistema cria um cadastro em quarentena, armazena o arquivo no GridFS e associa o documento ao repositório aberto.
+4. Acompanhe a extração e clique em **Revisar dados do PDF** para conferir as sugestões, completar os campos e salvar. Quando não houver dados extraídos, use o preenchimento manual.
+5. Abra o documento para conferir as pendências e aprovar após a revisão. O upload e o salvamento dos metadados não aprovam o cadastro.
+
+A extração utiliza o Poppler existente e depende dos metadados e do texto disponíveis no PDF. PDFs digitalizados sem texto não passam por OCR. As referências continuam como candidatas até sua revisão.
+
+Se o upload ou a associação falhar após a criação do cadastro, **Continuar envio ao repositório** reutiliza seu identificador e consulta o estado do arquivo antes de reenviar. Durante um envio incompleto, somente o identificador é guardado no `sessionStorage` da aba, separado por repositório; o arquivo precisa ser selecionado novamente após recarregar a página. Quando o navegador permite esse armazenamento, o cadastro pode ser retomado na mesma aba. Se o arquivo já estiver armazenado, somente a associação será repetida. Envios em recuperação devem aguardar a rotina existente ou ser tratados nos detalhes do documento.
+
+A opção **Buscar documento existente** permanece disponível, incluindo o filtro de quarentena, sem fazer outra cópia do PDF.
+
+### Excluir um repositório
+
+Abra a pasta e clique em **Excluir repositório** ao lado do título. Confira o nome na janela e escolha **Confirmar exclusão do repositório**. **Cancelar** ou a tecla Esc fecham a confirmação sem excluir a pasta. Após a exclusão, a aplicação retorna ao catálogo.
+
+A exclusão é permanente para a pasta e remove somente seus vínculos em `folder_documents`. Os documentos, PDFs, autores, citações e associações com outras pastas são preservados, inclusive documentos em quarentena. Mesmo um documento que estava apenas nessa pasta continua disponível nos filtros **Documentos aprovados** ou **Quarentena** do catálogo. A operação não oferece restauração da pasta. Criar outra com o mesmo nome gera uma nova identidade e exige novas associações.
+
+A API remove pasta e vínculos na mesma transação. Uma associação concorrente é serializada com essa exclusão para impedir vínculos com uma pasta inexistente. Excluir um documento continua sendo uma ação independente nos detalhes do documento.
 
 ### Interface com daisyUI
 
@@ -187,28 +210,29 @@ A SPA integra daisyUI e Tailwind ao Vite e oferece os componentes e estilos pelo
 
 O Swagger fica em `/api/docs`. As rotas da tabela usam o prefixo `/api/v1`.
 
-| Método e rota                               | Comportamento                                                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `POST /documents`                           | Cadastra um rascunho e devolve ID e pendências.                                                                          |
-| `GET /documents/:id`                        | Recupera um registro ativo no contexto de revisão.                                                                       |
-| `PATCH /documents/:id/metadata`             | Corrige dados, recalcula pendências e exige nova revisão.                                                                |
-| `POST /documents/:id/approval`              | Aprova a revisão especificada quando os critérios do tipo são atendidos.                                                 |
-| `POST /documents/:id/file`                  | Anexa um PDF multipart no campo `file`.                                                                                  |
-| `GET /documents/:id/file`                   | Transmite o PDF vinculado; `?download=1` envia como anexo.                                                               |
-| `POST /documents/:id/extraction`            | Reprocessa as etapas de extração com falha.                                                                              |
-| `DELETE /documents/:id`                     | Exclui logicamente o registro e retira seus vínculos com pastas.                                                         |
-| `GET /documents/:id/history`                | Consulta o registro excluído, o arquivo e o estado da recuperação.                                                       |
-| `POST /documents/:id/file/recovery`         | Reagenda uma operação de arquivo marcada para intervenção manual.                                                        |
-| `GET /search/documents`                     | Pesquisa registros `approved/public` com `deletedAt=null`.                                                               |
-| `GET /documents/quarantine`                 | Pesquisa a fila separada de registros `quarantine/restricted`.                                                           |
-| `GET /authors?name=…&page=1`                | Pesquisa o nome canônico e retorna as identidades correspondentes.                                                       |
-| `POST /folders`, `GET /folders`             | Cria pastas e lista por nome ou descrição.                                                                               |
-| `GET /folders/:id/documents`                | Lista vínculos em páginas de 20 itens, do mais recente para o mais antigo. Aceita `documentType`, `fromYear` e `toYear`. |
-| `PUT /folders/:id/documents/:documentId`    | Cria a associação de forma idempotente.                                                                                  |
-| `DELETE /folders/:id/documents/:documentId` | Retira a associação.                                                                                                     |
-| `GET /search/documents/:id/cited-by`        | Q01, consulta obras que citam o documento.                                                                               |
-| `GET /search/authors/:id/cited-by?depth=1`  | Q02, expande as citações aos trabalhos do autor em um a três saltos.                                                     |
-| `GET /search/authors/:id/coauthors`         | Q03, consulta coautorias e as respectivas obras em conjunto.                                                             |
+| Método e rota                               | Comportamento                                                                                                              |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `POST /documents`                           | Cadastra um rascunho e devolve ID e pendências.                                                                            |
+| `GET /documents/:id`                        | Recupera um registro ativo no contexto de revisão.                                                                         |
+| `PATCH /documents/:id/metadata`             | Corrige dados, recalcula pendências e exige nova revisão.                                                                  |
+| `POST /documents/:id/approval`              | Aprova a revisão especificada quando os critérios do tipo são atendidos.                                                   |
+| `POST /documents/:id/file`                  | Anexa um PDF multipart no campo `file`.                                                                                    |
+| `GET /documents/:id/file`                   | Transmite o PDF vinculado; `?download=1` envia como anexo.                                                                 |
+| `POST /documents/:id/extraction`            | Reprocessa as etapas de extração com falha.                                                                                |
+| `DELETE /documents/:id`                     | Exclui logicamente o registro e retira seus vínculos com pastas.                                                           |
+| `GET /documents/:id/history`                | Consulta o registro excluído, o arquivo e o estado da recuperação.                                                         |
+| `POST /documents/:id/file/recovery`         | Reagenda uma operação de arquivo marcada para intervenção manual.                                                          |
+| `GET /search/documents`                     | Pesquisa registros `approved/public` com `deletedAt=null`.                                                                 |
+| `GET /documents/quarantine`                 | Pesquisa a fila separada de registros `quarantine/restricted`.                                                             |
+| `GET /authors?name=…&page=1`                | Pesquisa o nome canônico e retorna as identidades correspondentes.                                                         |
+| `POST /folders`, `GET /folders`             | Cria pastas e lista por nome ou descrição.                                                                                 |
+| `DELETE /folders/:id`                       | Exclui a pasta e seus vínculos em transação; preserva documentos, arquivos e citações. Retorna 204, ou 404 se inexistente. |
+| `GET /folders/:id/documents`                | Lista vínculos em páginas de 20 itens, do mais recente para o mais antigo. Aceita `documentType`, `fromYear` e `toYear`.   |
+| `PUT /folders/:id/documents/:documentId`    | Cria a associação de forma idempotente.                                                                                    |
+| `DELETE /folders/:id/documents/:documentId` | Retira a associação.                                                                                                       |
+| `GET /search/documents/:id/cited-by`        | Q01, consulta obras que citam o documento.                                                                                 |
+| `GET /search/authors/:id/cited-by?depth=1`  | Q02, expande as citações aos trabalhos do autor em um a três saltos.                                                       |
+| `GET /search/authors/:id/coauthors`         | Q03, consulta coautorias e as respectivas obras em conjunto.                                                               |
 
 **Metadados e aprovação.** O PATCH faz mescla superficial de `metadata`. Use `clearMetadata` com os nomes dos campos a remover e `null` para limpar o título ou o ano explícito. Em protocolos, o ano explícito prevalece. Quando ausente, o ano vem da data do protocolo. Registros anteriores sem origem do ano são considerados derivados quando os dois valores coincidem. A aprovação recebe `revision` e `reviewed: true`. Para artigos, `doiEvidence` registra a fonte consultada pelo Pesquisador e a evidência de correspondência do DOI à obra. A revisão registra essa evidência separadamente do resultado de serviços externos. A busca rejeita parâmetros fora do contrato.
 
@@ -240,6 +264,29 @@ SCISHELF_INTEGRATION_MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&dire
 ```
 
 O ensaio de carga é executado após o build com a mesma variável de ambiente e `node scripts/evaluate-av2.mjs`. O script imprime a metodologia e os resultados da execução em JSON.
+
+### Auditoria funcional com exemplos preservados
+
+`scripts/audit-functionalities.mjs` exercita a API em execução e o banco configurado no `.env`, cria repositórios **TESTES AV2** e preserva os exemplos, PDFs, candidatos, citações e históricos para inspeção. Os resultados e evidências também são gravados nas coleções diagnósticas `scishelf_test_runs` e `scishelf_test_results`; elas não fazem parte do modelo de domínio da AV2. A auditoria não altera documentos preexistentes. Os cenários de recuperação preparam falhas exclusivamente nos registros que ela própria criou.
+
+Cada execução usa um identificador único, grava seu manifesto e evidências em `docs/testes/IDENTIFICADOR/` e lê os PDFs de `uploads/testes-scishelf/IDENTIFICADOR/`. Essas duas pastas são locais e ignoradas pelo Git. Para reproduzir uma execução com outro identificador, disponibilize `numpy-real.pdf` (preprint https://arxiv.org/pdf/2006.10256) e `resnet-real.pdf` (https://www.cv-foundation.org/openaccess/content_cvpr_2016/papers/He_Deep_Residual_Learning_CVPR_2016_paper.pdf) no diretório de entrada. Os PDFs sintéticos complementares são gerados pelo script. Os artigos reais continuam sujeitos à unicidade global do DOI: reutilizar seus DOIs em um banco já populado deve produzir conflito, e não outra cópia aprovada. Para repetir integralmente essa parte da auditoria, use uma instalação isolada, com sua própria API e banco.
+
+```bash
+# Com a API, o frontend e o MongoDB já em execução e os PDFs disponíveis:
+SCISHELF_AUDIT_RUN_ID=AV2-20261129-120000 \
+SCISHELF_PRESERVE_TEST_DATA=1 \
+node --env-file=.env scripts/audit-functionalities.mjs
+```
+
+O relatório local da execução realizada neste ambiente está em [docs/relatorio-testes-funcionais.md](docs/relatorio-testes-funcionais.md). Ele apresenta a matriz de requisitos, os testes realizados, divergências, limitações do ensaio e links para os registros preservados.
+
+`scripts/audit-ui.py` complementa o manifesto com testes em Firefox e screenshots. É opcional e requer Python 3, Firefox e um geckodriver já disponível em `127.0.0.1:4444`; não instala pacotes. Por padrão, os arquivos temporários usam `~/snap/firefox/common` quando essa pasta existe, ou o diretório temporário do sistema. `SCISHELF_BROWSER_FILES_DIR`, `SCISHELF_FRONTEND_URL` e `SCISHELF_WEBDRIVER_URL` permitem ajustar o ambiente sem editar o script.
+
+```bash
+python3 scripts/audit-ui.py docs/testes/IDENTIFICADOR/manifest.json
+```
+
+O ensaio `evaluate-av2.mjs` usa um banco separado `scishelf_load_...`, com massa sintética inserida diretamente para medir consultas. Essa massa não comprova validação bibliográfica ou aprovação pela API e não deve ser interpretada como acervo real. Para manter esse banco após o ensaio, além da URI de integração, defina `SCISHELF_KEEP_EVALUATION_DATABASE=1`. Sem essa opção, o script continua removendo apenas seu próprio banco temporário. A metodologia curta impressa pelo script difere do protocolo completo da seção 2.3.1 da AV2; seus resultados não comprovam os RNFs no cenário de referência.
 
 ## Variáveis de ambiente
 

@@ -50,6 +50,23 @@ export class FoldersRepository {
     return this.collection.findOne({ _id: id }, { session });
   }
 
+  async touchForLink(id: ObjectId, session: ClientSession): Promise<boolean> {
+    // A folder write serializes new links against concurrent folder deletion.
+    const result = await this.collection.updateOne(
+      { _id: id },
+      { $currentDate: { updatedAt: true } },
+      { session },
+    );
+    return result.matchedCount === 1;
+  }
+
+  async delete(id: ObjectId, session: ClientSession): Promise<boolean> {
+    const result = await this.collection.deleteOne({ _id: id }, { session });
+    if (!result.deletedCount) return false;
+    await this.links.deleteMany({ folderId: id }, { session });
+    return true;
+  }
+
   async linkDocument(
     folderId: ObjectId,
     documentId: ObjectId,

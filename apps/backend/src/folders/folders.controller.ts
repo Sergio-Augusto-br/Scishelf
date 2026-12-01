@@ -9,7 +9,13 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ObjectId } from 'mongodb';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
 import { toDocumentResponse } from '../documents/dto/to-document-response.js';
@@ -52,6 +58,17 @@ export class FoldersController {
   @ApiOkResponse({ type: FolderResponseDto })
   async findById(@Param('id', ParseObjectIdPipe) id: ObjectId) {
     return toResponse(await this.foldersService.findById(id));
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      'Exclui o repositório e seus vínculos, preservando documentos e PDFs',
+  })
+  @ApiNoContentResponse({ description: 'Repositório excluído.' })
+  delete(@Param('id', ParseObjectIdPipe) id: ObjectId) {
+    return this.foldersService.delete(id);
   }
 
   @Get(':id/documents')

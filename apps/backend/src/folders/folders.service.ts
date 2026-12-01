@@ -58,7 +58,7 @@ export class FoldersService {
 
   async linkDocument(folderId: ObjectId, documentId: ObjectId): Promise<void> {
     await this.database.withTransaction(async (session) => {
-      if (!(await this.foldersRepository.findById(folderId, session))) {
+      if (!(await this.foldersRepository.touchForLink(folderId, session))) {
         throw new NotFoundException('Repositório não encontrado');
       }
       if (
@@ -69,6 +69,14 @@ export class FoldersService {
         ))
       ) {
         throw new NotFoundException('Documento ativo não encontrado');
+      }
+    });
+  }
+
+  async delete(id: ObjectId): Promise<void> {
+    await this.database.withTransaction(async (session) => {
+      if (!(await this.foldersRepository.delete(id, session))) {
+        throw new NotFoundException('Repositório não encontrado');
       }
     });
   }

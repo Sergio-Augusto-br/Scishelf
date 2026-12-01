@@ -12,6 +12,7 @@ import { configureApplication } from '../src/bootstrap.js';
 import { DocumentFilesService } from '../src/documents/document-files.service.js';
 import { ScientificDocument } from '../src/documents/domain/scientific-document.js';
 import { StorageService } from '../src/storage/storage.service.js';
+import { FoldersRepository } from '../src/folders/folders.repository.js';
 
 const uri = process.env.SCISHELF_INTEGRATION_MONGODB_URI;
 const databaseName = 'scishelf_it_' + randomUUID().replaceAll('-', '');
@@ -345,6 +346,188 @@ describe.skipIf(!uri)('AV2 com replica set MongoDB e GridFS', () => {
         .collection('fs.files')
         .countDocuments({ 'metadata.documentId': new ObjectId(id) }),
     ).toBe(0);
+  });
+
+  it('deletes empty folders, validates IDs and reports missing folders', async () => {
+    const id = await folder('Pasta vazia descartável');
+    await http()
+      .delete(root + '/folders/invalid')
+      .expect(400);
+    await http()
+      .get(root + `/folders/${id}`)
+      .expect(200);
+    await http()
+      .delete(root + `/folders/${id}`)
+      .expect(204);
+    await http()
+      .get(root + `/folders/${id}`)
+      .expect(404);
+    await http()
+      .get(root + `/folders/${id}/documents`)
+      .expect(404);
+    await http()
+      .delete(root + `/folders/${id}`)
+      .expect(404);
+    expect(
+      await client
+        .db(databaseName)
+        .collection('folders')
+        .findOne({
+          _id: new ObjectId(id),
+        }),
+    ).toBeNull();
+  });
+
+  it('deletes populated folders while preserving documents, PDFs, citations and other memberships', async () => {
+    const approved = await create({ ...tcc, title: 'Documento preservado' });
+    const quarantined = await create({
+      ...tcc,
+      title: 'Quarentena preservada',
+    });
+    const pdf = samplePdf();
+    await http()
+      .post(root + `/documents/${approved}/file`)
+      .attach('file', pdf, 'preservado.pdf')
+      .expect(201);
+    await app.get(DocumentFilesService).sweep();
+    await approve(approved);
+    const endpoint = root + `/documents/${approved}/citations`;
+    const candidate = await http()
+      .post(endpoint + '/candidates')
+      .send({ rawReference: 'Referência externa preservada' })
+      .expect(201);
+    await http()
+      .post(
+        endpoint +
+          `/candidates/${(candidate.body as { id: string }).id}/confirmation`,
+      )
+      .send({ reviewed: true })
+      .expect(200);
+    const [removed, kept] = await Promise.all([
+      folder('Pasta a excluir'),
+      folder('Pasta preservada'),
+    ]);
+    for (const [folderId, documentId] of [
+      [removed, approved],
+      [removed, quarantined],
+      [kept, approved],
+    ]) {
+      await http()
+        .put(root + `/folders/${folderId}/documents/${documentId}`)
+        .expect(204);
+    }
+    const db = client.db(databaseName);
+    const preservedCollections = [
+      'scientific_documents',
+      'authors',
+      'citations',
+      'citation_candidates',
+      'fs.files',
+      'fs.chunks',
+    ];
+    const snapshot = () =>
+      Promise.all(
+        preservedCollections.map((name) =>
+          db.collection(name).find().sort({ _id: 1 }).toArray(),
+        ),
+      );
+    const before = await snapshot();
+    const beforeOtherLinks = await db
+      .collection('folder_documents')
+      .find({ folderId: new ObjectId(kept) })
+      .toArray();
+    await http()
+      .delete(root + `/folders/${removed}`)
+      .expect(204);
+    expect(await snapshot()).toEqual(before);
+    expect(
+      await db
+        .collection('folder_documents')
+        .countDocuments({ folderId: new ObjectId(removed) }),
+    ).toBe(0);
+    expect(
+      await db
+        .collection('folder_documents')
+        .find({ folderId: new ObjectId(kept) })
+        .toArray(),
+    ).toEqual(beforeOtherLinks);
+    await http()
+      .get(root + `/folders/${kept}/documents`)
+      .expect(200)
+      .expect(/"total":1/);
+    await http()
+      .get(root + `/documents/${approved}/file`)
+      .expect(200)
+      .expect('Content-Type', /application\/pdf/);
+    const catalog = await http()
+      .get(root + '/search/documents?q=preservado')
+      .expect(200);
+    expect(
+      (catalog.body as { items: Array<{ id: string }> }).items.some(
+        (document) => document.id === approved,
+      ),
+    ).toBe(true);
+    await http()
+      .get(root + `/documents/${approved}`)
+      .expect(200)
+      .expect(/"validationStatus":"approved"/);
+    await http()
+      .get(root + `/documents/${quarantined}`)
+      .expect(200)
+      .expect(/"validationStatus":"quarantine"/);
+    await http()
+      .put(root + `/folders/${removed}/documents/${approved}`)
+      .expect(404);
+  });
+
+  it('rolls back folder and membership deletion together if the transaction fails', async () => {
+    const id = await folder('Exclusão atômica');
+    const documentId = await create();
+    const path = root + `/folders/${id}`;
+    await http()
+      .put(path + `/documents/${documentId}`)
+      .expect(204);
+    const repository = app.get(FoldersRepository);
+    const original = repository.delete.bind(repository);
+    const failure = vi
+      .spyOn(repository, 'delete')
+      .mockImplementationOnce(async (folderId, session) => {
+        await original(folderId, session);
+        throw new Error('Falha simulada antes do commit');
+      });
+    try {
+      await http().delete(path).expect(500);
+    } finally {
+      failure.mockRestore();
+    }
+    await http().get(path).expect(200);
+    await http()
+      .get(path + '/documents')
+      .expect(200)
+      .expect(/"total":1/);
+    await http().delete(path).expect(204);
+  });
+
+  it('leaves no orphan memberships when linking races with folder deletion', async () => {
+    const documentId = await create();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const id = await folder('Concorrência ' + attempt);
+      const [deleted, linked] = await Promise.all([
+        http().delete(root + `/folders/${id}`),
+        http().put(root + `/folders/${id}/documents/${documentId}`),
+      ]);
+      expect(deleted.status).toBe(204);
+      expect([204, 404]).toContain(linked.status);
+      expect(
+        await client
+          .db(databaseName)
+          .collection('folder_documents')
+          .countDocuments({ folderId: new ObjectId(id) }),
+      ).toBe(0);
+    }
+    await http()
+      .get(root + `/documents/${documentId}`)
+      .expect(200);
   });
 
   it('recovers a GridFS write interrupted after persisting the bytes', async () => {
